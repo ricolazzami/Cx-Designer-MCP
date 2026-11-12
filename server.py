@@ -22,7 +22,9 @@ from api import HmiError, SafeHmiProject
 
 READ_TOOLS = ["project_summary", "list_screens", "get_screen", "list_parts", "get_part",
               "list_tags", "search_project", "validate_project", "describe_format",
-              "export_csv", "get_comp_xml", "copy_comp_xml"]
+              "export_csv", "get_comp_xml", "copy_comp_xml",
+              "comp_list_parts", "comp_set_part_text", "comp_set_part_address",
+              "comp_move_part", "comp_resize_part", "comp_delete_part"]
 WRITE_TOOLS = ["commit_project", "import_csv", "save_project", "add_screen", "set_screen_title",
                "paste_comp_xml"]
 
@@ -49,8 +51,14 @@ def build_tools() -> list[types.Tool]:
         types.Tool(name="set_screen_title", description="Rename the active screen through Screen/Sheet Properties (requires --allow-write).", inputSchema=schema({"title": {"type": "string", "minLength": 1}, "backup": {"type": "boolean"}}, ["title"])),
         types.Tool(name="get_comp_xml", description="Read the nsdclip::comp XML currently on the clipboard.", inputSchema=schema({})),
         types.Tool(name="copy_comp_xml", description="Copy all objects on the active screen (Ctrl+A/C) and return the nsdclip::comp XML.", inputSchema=schema({})),
+        types.Tool(name="comp_list_parts", description="List parts inside an elementclip XML string.", inputSchema=schema({"xml": {"type": "string", "minLength": 1}}, ["xml"])),
+        types.Tool(name="comp_set_part_text", description="Edit caption text of a part by ID inside elementclip XML.", inputSchema=schema({"xml": {"type": "string", "minLength": 1}, "part_id": {"type": "string", "minLength": 1}, "text": {"type": "string"}, "caption_index": {"type": "integer", "minimum": 0}}, ["xml", "part_id", "text"])),
+        types.Tool(name="comp_set_part_address", description="Update or link symbol address of a part by ID inside elementclip XML.", inputSchema=schema({"xml": {"type": "string", "minLength": 1}, "part_id": {"type": "string", "minLength": 1}, "address": {"type": "string", "minLength": 1}, "hostname": {"type": "string"}, "datatype": {"type": "string"}}, ["xml", "part_id", "address"])),
+        types.Tool(name="comp_move_part", description="Move a part (x, y) by ID inside elementclip XML.", inputSchema=schema({"xml": {"type": "string", "minLength": 1}, "part_id": {"type": "string", "minLength": 1}, "x": {"type": "integer", "minimum": 0}, "y": {"type": "integer", "minimum": 0}}, ["xml", "part_id", "x", "y"])),
+        types.Tool(name="comp_resize_part", description="Resize a part (width, height) by ID inside elementclip XML.", inputSchema=schema({"xml": {"type": "string", "minLength": 1}, "part_id": {"type": "string", "minLength": 1}, "width": {"type": "integer", "minimum": 1}, "height": {"type": "integer", "minimum": 1}}, ["xml", "part_id", "width", "height"])),
+        types.Tool(name="comp_delete_part", description="Remove a part by ID inside elementclip XML.", inputSchema=schema({"xml": {"type": "string", "minLength": 1}, "part_id": {"type": "string", "minLength": 1}}, ["xml", "part_id"])),
         types.Tool(name="paste_comp_xml", description="Paste an elementclip XML into the active screen and save (requires --allow-write).", inputSchema=schema({"xml": {"type": "string", "minLength": 1}, "size": {"type": "integer", "minimum": 1024}, "backup": {"type": "boolean"}}, ["xml"])),
-        types.Tool(name="commit_project", description="Save pending changes with backup (requires --allow-write).", inputSchema=schema({})),
+        types.Tool(name="commit_project", description="Backup and save the open CX-Designer project (requires --allow-write).", inputSchema=schema({"backup": {"type": "boolean"}})),
     ]
 
 
@@ -114,6 +122,29 @@ def create_server(project_path: str | Path, allow_write: bool = False, nsd_path:
                 bridge = CompBridge(nsd_path)
                 xml = bridge.copy_active() if name == "copy_comp_xml" else bridge.extract_xml(bridge.read())
                 result = {"ok": True, "xml": xml.decode("utf-8", "replace")}
+            elif name == "comp_list_parts":
+                import comp_editor
+                result = {"ok": True, "parts": comp_editor.list_parts(arguments["xml"])}
+            elif name == "comp_set_part_text":
+                import comp_editor
+                new_xml = comp_editor.set_part_text(arguments["xml"], arguments["part_id"], arguments["text"], arguments.get("caption_index", 0))
+                result = {"ok": True, "xml": new_xml}
+            elif name == "comp_set_part_address":
+                import comp_editor
+                new_xml = comp_editor.set_part_address(arguments["xml"], arguments["part_id"], arguments["address"], arguments.get("hostname", "HOST1"), arguments.get("datatype", "BOOL"))
+                result = {"ok": True, "xml": new_xml}
+            elif name == "comp_move_part":
+                import comp_editor
+                new_xml = comp_editor.move_part(arguments["xml"], arguments["part_id"], arguments["x"], arguments["y"])
+                result = {"ok": True, "xml": new_xml}
+            elif name == "comp_resize_part":
+                import comp_editor
+                new_xml = comp_editor.resize_part(arguments["xml"], arguments["part_id"], arguments["width"], arguments["height"])
+                result = {"ok": True, "xml": new_xml}
+            elif name == "comp_delete_part":
+                import comp_editor
+                new_xml = comp_editor.delete_part(arguments["xml"], arguments["part_id"])
+                result = {"ok": True, "xml": new_xml}
             elif name == "paste_comp_xml":
                 if not allow_write:
                     raise PermissionError("Penulisan dinonaktifkan. Jalankan server dengan --allow-write.")
@@ -143,7 +174,13 @@ def create_server(project_path: str | Path, allow_write: bool = False, nsd_path:
                 bridge.designer.main().type_keys("^s")
                 result = {"ok": True, **changed, "saved": True, "backup": saved}
             elif name == "commit_project":
-                result = project.commit()
+                if not allow_write:
+                    raise PermissionError("Penulisan dinonaktifkan. Jalankan server dengan --allow-write.")
+                from safety import backup_project
+                from ui.csv_bridge import CsvBridge
+                saved = backup_project(project.path) if arguments.get("backup", True) else None
+                CsvBridge(nsd_path).save()
+                result = {"ok": True, "saved": True, "backup": saved}
             else:
                 raise ValueError(f"unknown tool: {name}")
             return types.CallToolResult(content=[types.TextContent(text=json.dumps(result, ensure_ascii=False, default=str))])
