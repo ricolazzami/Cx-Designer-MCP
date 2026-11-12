@@ -1,0 +1,24 @@
+[project]
+name = "cx-designer-mcp"
+version = "0.1.0"
+description = "MCP server for inspecting and safely editing Omron CX-Designer HMI projects."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["mcp>=2.0", "pywin32>=306", "pywinauto>=0.6.9", "pyodbc>=5.0", "lxml>=5.0"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+cx-designer-mcp = "server:main"
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+py-modules = ["server", "api", "model", "safety", "cli"]
+packages = ["readers", "writers", "ui"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

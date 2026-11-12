@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+docs/raw/
+docs/csv-*/
+docs/clipboard/
+docs/chm/
+docs/*.txt
+docs/*.json
+*.bak
+*.tmp
+*.ldb
+*.ipx
