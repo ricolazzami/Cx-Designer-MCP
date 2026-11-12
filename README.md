@@ -26,8 +26,10 @@ Merged with `multi-plc-agent`: the router starts both Omron backends and exposes
 `omron_*` (PLC) plus `omron_hmi_*` (HMI) from one MCP endpoint.
 
 Screen creation and screen-title editing are implemented via UI automation
-(`omron_hmi_add_screen`, `omron_hmi_set_screen_title`). Part-level property
-editing is still blocked by the custom-drawn Property List and Palette.
+(`omron_hmi_add_screen`, `omron_hmi_set_screen_title`). Object/part editing uses
+the `nsdclip::comp` XML clipboard bridge: `omron_hmi_copy_comp_xml` returns the
+active screen's `<elementclip>` XML, `omron_hmi_paste_comp_xml` pastes modified
+XML into the active screen and saves.
 
 Read-only probes:
 

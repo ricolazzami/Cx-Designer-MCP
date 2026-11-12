@@ -52,7 +52,7 @@ multi-plc-agent --config C:\Users\ricou\multi-plc-agent\config.json --check
 Both backends report `running`:
 
 - `cx-programmer`: `omron_`, 16 tools
-- `cx-hmi`: `omron_hmi_`, 15 tools
+- `cx-hmi`: `omron_hmi_`, 18 tools
 
 A stdio smoke test found both `omron_project_summary` and
 `omron_hmi_project_summary`; the HMI call returned the Tutorial_A summary

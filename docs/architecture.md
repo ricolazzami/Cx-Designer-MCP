@@ -24,6 +24,7 @@
 | `ui/designer.py` | pywinauto bridge (open, menus, Save As, dialogs) |
 | `ui/csv_bridge.py` | validated CSV export/import and save over the GUI |
 | `ui/screen_bridge.py` | GUI screen creation and screen-title editing |
+| `ui/comp_bridge.py` | `nsdclip::comp` XML copy/paste bridge |
 | `ui/folder_dialog.py` | `BFFM_SETSELECTIONW` helper for folder dialogs |
 | `safety.py` | backup and atomic write |
 | `cli.py` | human inspection CLI |
@@ -33,7 +34,7 @@
 `project_summary`, `list_screens`, `get_screen`, `list_parts`, `get_part`,
 `list_tags`, `search_project`, `validate_project`, `describe_format`,
 `export_csv`, `import_csv`, `save_project`, `add_screen`, `set_screen_title`,
-`commit_project`.
+`get_comp_xml`, `copy_comp_xml`, `paste_comp_xml`, `commit_project`.
 
 The router prefixes them with `omron_hmi_`, e.g. `omron_hmi_list_screens`.
 
@@ -41,7 +42,11 @@ The router prefixes them with `omron_hmi_`, e.g. `omron_hmi_list_screens`.
 `set_screen_title` need CX-Designer running with the target project.
 `import_csv`, `save_project`, `add_screen` and `set_screen_title` require
 `--allow-write`; the import and screen paths save with `Ctrl+S` afterwards.
-Part-level property editing is not implemented yet (custom-drawn Property List).
+Part-level editing uses the `nsdclip::comp` bridge: `copy_comp_xml` returns the
+`<elementclip>` XML for the active screen, `paste_comp_xml` pads it to 12288
+bytes, publishes it, pastes it into the active screen and saves. The XML can be
+modified (text, addresses, geometry) before pasting. The custom-drawn Property
+List is not needed for this path.
 
 ## Safety
 

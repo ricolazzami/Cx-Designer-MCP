@@ -22,8 +22,9 @@ from api import HmiError, SafeHmiProject
 
 READ_TOOLS = ["project_summary", "list_screens", "get_screen", "list_parts", "get_part",
               "list_tags", "search_project", "validate_project", "describe_format",
-              "export_csv"]
-WRITE_TOOLS = ["commit_project", "import_csv", "save_project", "add_screen", "set_screen_title"]
+              "export_csv", "get_comp_xml", "copy_comp_xml"]
+WRITE_TOOLS = ["commit_project", "import_csv", "save_project", "add_screen", "set_screen_title",
+               "paste_comp_xml"]
 
 
 def schema(properties: dict[str, Any], required: list[str] | None = None) -> dict[str, Any]:
@@ -46,6 +47,9 @@ def build_tools() -> list[types.Tool]:
         types.Tool(name="save_project", description="Save the open CX-Designer project with a backup (requires --allow-write).", inputSchema=schema({"backup": {"type": "boolean"}})),
         types.Tool(name="add_screen", description="Create a new screen via CX-Designer (requires --allow-write and CX-Designer open).", inputSchema=schema({"number": {"type": "integer", "minimum": 0}, "title": {"type": "string", "minLength": 1}, "backup": {"type": "boolean"}}, ["number", "title"])),
         types.Tool(name="set_screen_title", description="Rename the active screen through Screen/Sheet Properties (requires --allow-write).", inputSchema=schema({"title": {"type": "string", "minLength": 1}, "backup": {"type": "boolean"}}, ["title"])),
+        types.Tool(name="get_comp_xml", description="Read the nsdclip::comp XML currently on the clipboard.", inputSchema=schema({})),
+        types.Tool(name="copy_comp_xml", description="Copy all objects on the active screen (Ctrl+A/C) and return the nsdclip::comp XML.", inputSchema=schema({})),
+        types.Tool(name="paste_comp_xml", description="Paste an elementclip XML into the active screen and save (requires --allow-write).", inputSchema=schema({"xml": {"type": "string", "minLength": 1}, "size": {"type": "integer", "minimum": 1024}, "backup": {"type": "boolean"}}, ["xml"])),
         types.Tool(name="commit_project", description="Save pending changes with backup (requires --allow-write).", inputSchema=schema({})),
     ]
 
@@ -105,6 +109,26 @@ def create_server(project_path: str | Path, allow_write: bool = False, nsd_path:
                 saved = backup_project(project.path) if arguments.get("backup", True) else None
                 CsvBridge(nsd_path).save()
                 result = {"ok": True, "saved": True, "backup": saved}
+            elif name in {"get_comp_xml", "copy_comp_xml"}:
+                from ui.comp_bridge import CompBridge
+                bridge = CompBridge(nsd_path)
+                xml = bridge.copy_active() if name == "copy_comp_xml" else bridge.extract_xml(bridge.read())
+                result = {"ok": True, "xml": xml.decode("utf-8", "replace")}
+            elif name == "paste_comp_xml":
+                if not allow_write:
+                    raise PermissionError("Penulisan dinonaktifkan. Jalankan server dengan --allow-write.")
+                from xml.etree import ElementTree as ET
+                from safety import backup_project
+                from ui.comp_bridge import CompBridge
+                xml = arguments["xml"]
+                root = ET.fromstring(xml)
+                if root.tag != "elementclip":
+                    raise ValueError(f"expected elementclip XML, got {root.tag}")
+                saved = backup_project(project.path) if arguments.get("backup", True) else None
+                bridge = CompBridge(nsd_path)
+                size = bridge.paste_xml(xml, int(arguments.get("size", 12288)))
+                bridge.designer.main().type_keys("^s")
+                result = {"ok": True, "xml_bytes": size, "saved": True, "backup": saved}
             elif name in {"add_screen", "set_screen_title"}:
                 if not allow_write:
                     raise PermissionError("Penulisan dinonaktifkan. Jalankan server dengan --allow-write.")

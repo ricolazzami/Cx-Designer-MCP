@@ -207,3 +207,32 @@ Geometry is not covered by CSV.
   exposed, and the palettes are custom-drawn, so placing/selecting a part via
   Win32 automation is not available yet. Options: copy/paste parts from another
   screen, use `nsdclip::propertylist_cell`, or a future `.IPW` writer.
+
+## P4: nsdclip::comp paste bridge
+
+- Copying selected objects (Ctrl+A, Ctrl+C) on a screen puts a custom
+  `nsdclip::comp` HGLOBAL on the clipboard.
+- The payload starts with UTF-8 XML and is padded with nulls to 12288 bytes:
+
+  ```xml
+  <?xml version="1.0" encoding="UTF-8"?>
+  <elementclip annexdir="...\\Tutorial_A\\" videoboardtype="1"
+               systemversion="200" oldswitchcount="2" tickcount="6053343">
+    <symboltable>
+      <symbol key="8" host="1" hostname="HOST1" hosttype="3"
+              name="AutoGen8" address="CIO/00001.03" datatype="BOOL"/>
+    </symboltable>
+    <frame page="2" tabheight="2" withtab="true" id="FRM0000" zorder="0"/>
+    <wordbutton ... id="PBW0017" zorder="1"/>
+    <commandbutton ... id="PBC0018" zorder="2"/>
+    <label ... id="LBL0001" zorder="3"/>
+  </elementclip>
+  ```
+
+- Pasting the same format (Ctrl+V) inserts the objects into the active screen.
+- Modified XML paste was validated: `Virtual Alarm` -> `MCU Alarm` in a copy,
+  pasted into a new screen, saved, and found in `PNLPG008.IPW` at `0x0020e2`.
+- The MCP path was validated too: `add_screen(9)` + `paste_comp_xml` produced
+  `PNLPG009.IPW` (9543 bytes) with `MCU Alarm` at `0x0020e2`.
+- `nsdclip::sheet_header` is XML, but `nsdclip::sheet` remains an OLE storage;
+  the comp format is enough for object authoring, so the OLE path is optional.

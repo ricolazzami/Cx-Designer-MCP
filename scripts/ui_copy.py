@@ -13,6 +13,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--nsd", default=DEFAULT_NSD)
     parser.add_argument("--select-all", action="store_true", default=True)
+    parser.add_argument("--no-select-all", dest="select_all", action="store_false")
     args = parser.parse_args()
 
     app = Application(backend="win32").connect(path=args.nsd, timeout=15)
@@ -20,8 +21,22 @@ def main() -> int:
     main.set_focus()
     time.sleep(0.4)
     clients = [c for c in main.children() if c.class_name() == "MDIClient"]
+    clicked = False
     if clients:
-        clients[0].click_input()
+        for child in clients[0].children():
+            try:
+                if child.is_visible() and child.window_text()[:1].isdigit():
+                    for view in child.children():
+                        if view.class_name() == "AfxFrameOrView42u" and view.is_visible():
+                            view.click_input()
+                            clicked = True
+                            break
+            except Exception:
+                continue
+            if clicked:
+                break
+        if not clicked:
+            clients[0].click_input()
         time.sleep(0.4)
     if args.select_all:
         main.type_keys("^a")
