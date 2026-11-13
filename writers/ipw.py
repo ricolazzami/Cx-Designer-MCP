@@ -86,9 +86,12 @@ def patch_ipw_header_bytes(
             raise ValueError(f"invalid screen bg_color: {bg_color}")
         struct.pack_into("<H", buf, 0x14, int(bg_color))
     if title is not None:
-        clipped = title[:TITLE_MAX_CHARS]
-        encoded = clipped.encode("utf-16le")
-        padded = encoded.ljust(TITLE_FIELD_BYTES, b"\x00")[:TITLE_FIELD_BYTES]
+        encoded = title.encode("utf-16le")
+        if len(encoded) // 2 > TITLE_MAX_CHARS:
+            raise ValueError(
+                f"screen title too long: {len(encoded) // 2} UTF-16 units (max {TITLE_MAX_CHARS})"
+            )
+        padded = encoded.ljust(TITLE_FIELD_BYTES, b"\x00")
         # Ensure null-termination in the last WCHAR slot
         padded = padded[:-2] + b"\x00\x00"
         buf[TITLE_OFFSET : TITLE_OFFSET + TITLE_FIELD_BYTES] = padded

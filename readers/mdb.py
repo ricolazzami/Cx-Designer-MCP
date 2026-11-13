@@ -1,6 +1,7 @@
 """Reader and writer for the CX-Designer SymbolTable.mdb (Microsoft Access)."""
 from __future__ import annotations
 
+import re
 import shutil
 import tempfile
 from pathlib import Path
@@ -179,6 +180,22 @@ def _ensure_v302_type_key(cursor: Any, datatype: str) -> int:
     return new_k
 
 
+_ADDR_RE = re.compile(r"^(\$?[A-Za-z]+)/(\d+)(?:\.(\d+))?$")
+
+
+def normalize_address(address: str) -> str:
+    """Canonical CX-Designer form: `CIO/2310.1` -> `CIO/02310.01`, `$w/2` -> `$W/00002`."""
+    addr = (address or "").strip()
+    m = _ADDR_RE.match(addr)
+    if not m:
+        return addr
+    area, word, bit = m.groups()
+    out = f"{area.upper()}/{int(word):05d}"
+    if bit is not None:
+        out += f".{int(bit):02d}"
+    return out
+
+
 def _upsert_one_in_cursor(
     cursor: Any,
     tables: set[str],
@@ -192,7 +209,7 @@ def _upsert_one_in_cursor(
     key: int | None = None,
 ) -> tuple[bool, int]:
     name = name.strip()
-    address = address.strip()
+    address = normalize_address(address)
     datatype = (datatype or "BOOL").strip().upper()
     host = int(host)
     vis_bit = 1 if visible else 0
@@ -340,6 +357,12 @@ def upsert_symbol(
             )
             all_tags = _read_from_cursor(cursor)
             saved_tag = next((t for t in all_tags if t.key == target_key), None)
+            norm = normalize_address(address)
+            duplicates = [
+                {"key": t.key, "name": t.name}
+                for t in all_tags
+                if t.key != target_key and normalize_address(t.address or "") == norm
+            ]
         finally:
             connection.close()
 
@@ -348,18 +371,23 @@ def upsert_symbol(
     tag_obj = saved_tag or Tag(
         key=target_key,
         name=name.strip(),
-        address=address.strip(),
+        address=normalize_address(address),
         datatype=(datatype or "BOOL").strip().upper(),
         host=int(host),
         comment=comment,
         visible=visible,
     )
-    return {
+    result = {
         "created": created,
         "tag": tag_obj.as_dict(),
         "path": write_res["path"],
         "backup": write_res["backup"],
     }
+    if duplicates:
+        # Not auto-deleted: screen parts may still reference these keys.
+        result["duplicates"] = duplicates
+        result["warning"] = f"{len(duplicates)} other symbol(s) share address {norm}"
+    return result
 
 
 def batch_upsert_symbols(
