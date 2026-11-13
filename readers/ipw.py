@@ -83,6 +83,7 @@ def read_ipw_header(path: str | Path) -> dict:
         "height": _u16(data, 0x0C),
         "screen_type": _u16(data, 0x0E),
         "flags": _u16(data, 0x10),
+        "bg_color": _u16(data, 0x14),
         "rle_compressed": (_u16(data, 0x1BA) or 0) != 0,
         "title": title,
         "names": names,
@@ -167,4 +168,5 @@ def read_ipw(path: str | Path) -> Screen:
         height=header["height"],
         parts=parts,
         source=f"ipw:{screen_type}",
+        bg_color=header.get("bg_color"),
     )

@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from api import SafeHmiProject  # noqa: E402
-from readers import read_ipw_header, read_nsz  # noqa: E402
+from readers import delete_symbol, read_ipw_header, read_nsz, read_symbol_table, upsert_symbol  # noqa: E402
 
 CX = Path(r"C:\Program Files (x86)\OMRON\CX-One\CX-Designer")
 TUTORIAL = CX / "Manual/SampleProjectData/Tutorial_A"
@@ -83,6 +83,99 @@ def test_symbol_table_tags():
     tags = project.list_tags()
     assert tags, "expected SymbolTable.mdb tags"
     assert tags[0]["address"]
+    assert "visible" in tags[0]
+
+
+@pytest.mark.skipif(not TUTORIAL.exists(), reason="Tutorial_A sample not installed")
+def test_symbol_table_v201_upsert_and_delete(tmp_path):
+    import shutil
+
+    mdb_copy = tmp_path / "SymbolTable.mdb"
+    shutil.copy2(TUTORIAL / "SymbolTable.mdb", mdb_copy)
+
+    before = read_symbol_table(mdb_copy)
+    res_add = upsert_symbol(
+        mdb_copy,
+        name="MOTOR_RUN",
+        address="CIO/00010.00",
+        datatype="BOOL",
+        host=1,
+        comment="Main conveyor motor",
+        visible=True,
+    )
+    assert res_add["created"] is True
+    assert res_add["tag"]["name"] == "MOTOR_RUN"
+    assert res_add["tag"]["address"] == "CIO/00010.00"
+    assert res_add["tag"]["comment"] == "Main conveyor motor"
+    assert res_add["backup"] and Path(res_add["backup"]).exists()
+
+    after_add = read_symbol_table(mdb_copy)
+    assert len(after_add) == len(before) + 1
+    added = next(t for t in after_add if t.name == "MOTOR_RUN")
+    assert added.comment == "Main conveyor motor"
+    assert added.address == "CIO/00010.00"
+
+    # Update existing symbol by name
+    res_upd = upsert_symbol(
+        mdb_copy,
+        name="MOTOR_RUN",
+        address="CIO/00010.05",
+        datatype="BOOL",
+        host=1,
+        comment="Updated conveyor motor",
+        visible=False,
+        keep_backup=False,
+    )
+    assert res_upd["created"] is False
+    assert res_upd["tag"]["key"] == added.key
+    assert res_upd["tag"]["address"] == "CIO/00010.05"
+    assert res_upd["tag"]["comment"] == "Updated conveyor motor"
+    assert res_upd["tag"]["visible"] is False
+
+    # Delete symbol by name
+    res_del = delete_symbol(mdb_copy, "MOTOR_RUN", keep_backup=False)
+    assert res_del["deleted"]["key"] == added.key
+    after_del = read_symbol_table(mdb_copy)
+    assert len(after_del) == len(before)
+    assert all(t.name != "MOTOR_RUN" for t in after_del)
+
+
+@pytest.mark.skipif(not NS5_IPP.exists(), reason="NS5_E sample not installed")
+def test_symbol_table_v302_upsert_and_delete(tmp_path):
+    import shutil
+
+    v302_mdb = NS5_IPP.with_suffix("") / "SymbolTable.mdb"
+    mdb_copy = tmp_path / "SymbolTable.mdb"
+    shutil.copy2(v302_mdb, mdb_copy)
+
+    before = read_symbol_table(mdb_copy)
+    assert len(before) == 81
+
+    res_add = upsert_symbol(
+        mdb_copy,
+        name="TANK_LEVEL",
+        address="DM/00500",
+        datatype="UDINT",
+        host=1,
+        comment="Tank level sensor",
+        keep_backup=False,
+    )
+    assert res_add["created"] is True
+    assert res_add["tag"]["name"] == "TANK_LEVEL"
+    assert res_add["tag"]["datatype"] == "UDINT"
+    assert res_add["tag"]["comment"] == "Tank level sensor"
+
+    after_add = read_symbol_table(mdb_copy)
+    assert len(after_add) == len(before) + 1
+    added = next(t for t in after_add if t.name == "TANK_LEVEL")
+    assert added.address == "DM/00500"
+    assert added.datatype == "UDINT"
+    assert added.comment == "Tank level sensor"
+
+    # Delete by numeric key
+    res_del = delete_symbol(mdb_copy, added.key, keep_backup=False)
+    assert res_del["deleted"]["name"] == "TANK_LEVEL"
+    assert len(read_symbol_table(mdb_copy)) == len(before)
 
 
 @pytest.mark.skipif(not NSZ.exists(), reason="template .nsz not installed")
@@ -103,3 +196,41 @@ def test_validate_runs():
     assert result["ok"] is True
     assert result["errors"] == []
     assert "warnings" in result
+
+
+@pytest.mark.skipif(not TUTORIAL.exists(), reason="Tutorial_A sample not installed")
+def test_screen_clone_update_and_delete(tmp_path):
+    import shutil
+
+    proj_dir = tmp_path / "Tutorial_A"
+    shutil.copytree(TUTORIAL, proj_dir)
+    ipp_copy = tmp_path / "Tutorial_A.IPP"
+    shutil.copy2(TUTORIAL_IPP, ipp_copy)
+
+    project = SafeHmiProject(ipp_copy, allow_write=True)
+    initial_screens = project.list_screens()
+    assert len(initial_screens) == 5
+
+    # Clone screen 1 -> screen 4 with new title and dimensions
+    res_clone = project.clone_screen(1, 4, title="Cloned Screen 4", bg_color=5, backup=False)
+    assert res_clone["ok"] is True
+    assert res_clone["screen"]["number"] == 4
+    assert res_clone["screen"]["id"] == "0004"
+    assert res_clone["screen"]["title"] == "Cloned Screen 4"
+    assert res_clone["screen"]["bg_color"] == 5
+    assert res_clone["screen"]["part_count"] == project.get_screen(1)["part_count"]
+
+    # Update screen 4 properties
+    res_upd = project.update_screen(4, title="Popup Screen 4", width=640, height=480, bg_color=2, backup=True)
+    assert res_upd["ok"] is True
+    assert res_upd["screen"]["title"] == "Popup Screen 4"
+    assert res_upd["screen"]["width"] == 640
+    assert res_upd["screen"]["height"] == 480
+    assert res_upd["screen"]["bg_color"] == 2
+    assert res_upd["backup"] and Path(res_upd["backup"]).exists()
+
+    # Delete screen 4
+    res_del = project.delete_screen(4, backup=False)
+    assert res_del["ok"] is True
+    assert res_del["deleted"]["number"] == 4
+    assert len(project.list_screens()) == 5

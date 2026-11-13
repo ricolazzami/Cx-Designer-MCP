@@ -1,0 +1,208 @@
+"""Offline writer/editor for CX-Designer .IPW screen headers and files.
+
+The 0x20A-byte header of an .IPW screen file is never compressed and has no
+checksum:
+- Offset 0x0A (uint16): width
+- Offset 0x0C (uint16): height
+- Offset 0x14 (uint16): background color index (bg_color)
+- Offset 0x5E..0x9E (64 bytes, WCHAR[32]): screen title (UTF-16LE, null-padded)
+"""
+from __future__ import annotations
+
+import os
+import struct
+from pathlib import Path
+from typing import Any
+
+from readers.ipw import HEADER_SIZE, MAGIC, read_ipw
+from readers.mdb import clone_form_records, delete_form_records
+from safety import backup, write_atomic
+
+TITLE_OFFSET = 0x5E
+TITLE_MAX_CHARS = 31
+TITLE_FIELD_BYTES = 64
+
+
+def resolve_project_folder(path: str | Path) -> Path:
+    path = Path(path).resolve()
+    if path.is_dir():
+        return path
+    if path.suffix.lower() == ".ipp":
+        folder = path.with_suffix("")
+        if folder.is_dir():
+            return folder
+        return path.parent
+    return path.parent
+
+
+def screen_filename(number: int) -> str:
+    if number < 0:
+        raise ValueError(f"screen number must be >= 0, got {number}")
+    if number <= 0xFFF:
+        return f"PNLPG{number:03X}.IPW"
+    return f"PNLPG{number:04X}.IPW"
+
+
+def find_screen_file(project_path: str | Path, number: int) -> Path:
+    path = Path(project_path).resolve()
+    if path.is_file() and path.suffix.lower() == ".ipw":
+        return path
+    folder = resolve_project_folder(path)
+    primary = folder / screen_filename(number)
+    if primary.exists():
+        return primary
+    for candidate in (*folder.glob("PNLPG*.IPW"), *folder.glob("pnlpg*.ipw")):
+        stem = candidate.stem.upper()
+        if stem.startswith("PNLPG"):
+            try:
+                if int(stem[5:], 16) == number:
+                    return candidate
+            except ValueError:
+                continue
+    return primary
+
+
+def patch_ipw_header_bytes(
+    data: bytes,
+    *,
+    title: str | None = None,
+    width: int | None = None,
+    height: int | None = None,
+    bg_color: int | None = None,
+) -> bytes:
+    if len(data) < HEADER_SIZE or data[:4] != MAGIC:
+        raise ValueError("not a valid CX-Designer .IPW screen binary")
+    buf = bytearray(data)
+    if width is not None:
+        if width <= 0 or width > 0xFFFF:
+            raise ValueError(f"invalid screen width: {width}")
+        struct.pack_into("<H", buf, 0x0A, int(width))
+    if height is not None:
+        if height <= 0 or height > 0xFFFF:
+            raise ValueError(f"invalid screen height: {height}")
+        struct.pack_into("<H", buf, 0x0C, int(height))
+    if bg_color is not None:
+        if bg_color < 0 or bg_color > 0xFFFF:
+            raise ValueError(f"invalid screen bg_color: {bg_color}")
+        struct.pack_into("<H", buf, 0x14, int(bg_color))
+    if title is not None:
+        clipped = title[:TITLE_MAX_CHARS]
+        encoded = clipped.encode("utf-16le")
+        padded = encoded.ljust(TITLE_FIELD_BYTES, b"\x00")[:TITLE_FIELD_BYTES]
+        # Ensure null-termination in the last WCHAR slot
+        padded = padded[:-2] + b"\x00\x00"
+        buf[TITLE_OFFSET : TITLE_OFFSET + TITLE_FIELD_BYTES] = padded
+    return bytes(buf)
+
+
+def update_ipw_screen(
+    project_path: str | Path,
+    number: int,
+    *,
+    title: str | None = None,
+    width: int | None = None,
+    height: int | None = None,
+    bg_color: int | None = None,
+    keep_backup: bool = True,
+) -> dict[str, Any]:
+    """Update title, width, height, or bg_color in PNLPGxxx.IPW header atomically."""
+    ipw_file = find_screen_file(project_path, number)
+    if not ipw_file.exists():
+        raise FileNotFoundError(f"screen {number} file not found: {ipw_file}")
+    updated_bytes = patch_ipw_header_bytes(
+        ipw_file.read_bytes(),
+        title=title,
+        width=width,
+        height=height,
+        bg_color=bg_color,
+    )
+    write_res = write_atomic(ipw_file, updated_bytes, keep_backup=keep_backup)
+    screen = read_ipw(ipw_file)
+    screen.number = number
+    screen.screen_id = f"{number:04X}"
+    screen.source = ipw_file.name
+    return {
+        "screen": screen.as_dict(),
+        "path": write_res["path"],
+        "backup": write_res["backup"],
+    }
+
+
+def clone_ipw_screen(
+    project_path: str | Path,
+    source_number: int,
+    target_number: int,
+    *,
+    title: str | None = None,
+    width: int | None = None,
+    height: int | None = None,
+    bg_color: int | None = None,
+    overwrite: bool = False,
+    keep_backup: bool = True,
+) -> dict[str, Any]:
+    """Clone source_number (.IPW + SymbolTable.mdb form links) to target_number."""
+    if source_number == target_number:
+        raise ValueError("source_number and target_number must differ")
+    src_file = find_screen_file(project_path, source_number)
+    if not src_file.exists():
+        raise FileNotFoundError(f"source screen {source_number} not found: {src_file}")
+    folder = resolve_project_folder(project_path)
+    dst_file = folder / screen_filename(target_number)
+    if dst_file.exists() and not overwrite:
+        raise FileExistsError(f"target screen {target_number} already exists: {dst_file}")
+
+    src_screen = read_ipw(src_file)
+    new_title = title if title is not None else f"{src_screen.title or 'Screen'} ({target_number})"
+    cloned_bytes = patch_ipw_header_bytes(
+        src_file.read_bytes(),
+        title=new_title,
+        width=width,
+        height=height,
+        bg_color=bg_color,
+    )
+    write_res = write_atomic(dst_file, cloned_bytes, keep_backup=keep_backup and dst_file.exists())
+    try:
+        clone_form_records(folder, source_number, target_number, keep_backup=False)
+    except Exception:
+        pass
+
+    screen = read_ipw(dst_file)
+    screen.number = target_number
+    screen.screen_id = f"{target_number:04X}"
+    screen.source = dst_file.name
+    return {
+        "source_number": source_number,
+        "screen": screen.as_dict(),
+        "path": write_res["path"],
+        "backup": write_res["backup"],
+    }
+
+
+def delete_ipw_screen(
+    project_path: str | Path,
+    number: int,
+    *,
+    keep_backup: bool = True,
+) -> dict[str, Any]:
+    """Delete PNLPGxxx.IPW for screen number (with optional backup) and clean SymbolTable.mdb."""
+    ipw_file = find_screen_file(project_path, number)
+    if not ipw_file.exists():
+        raise FileNotFoundError(f"screen {number} not found: {ipw_file}")
+    screen = read_ipw(ipw_file)
+    screen.number = number
+    screen.screen_id = f"{number:04X}"
+    screen.source = ipw_file.name
+
+    saved_bak = backup(ipw_file) if keep_backup else None
+    os.remove(ipw_file)
+    folder = resolve_project_folder(project_path)
+    try:
+        delete_form_records(folder, number, keep_backup=False)
+    except Exception:
+        pass
+
+    return {
+        "deleted": screen.as_dict(),
+        "path": str(ipw_file),
+        "backup": str(saved_bak) if saved_bak else None,
+    }

@@ -98,3 +98,102 @@ def test_server_comp_and_csv_tools(tmp_path):
     )
     assert not err
     assert alarm_res["created"] is True
+
+
+@pytest.mark.skipif(not TUTORIAL_IPP.exists(), reason="Tutorial_A sample not installed")
+def test_server_upsert_and_delete_tag_tools(tmp_path):
+    proj_dir = tmp_path / "Tutorial_A"
+    shutil.copytree(TUTORIAL_IPP.with_suffix(""), proj_dir)
+    ipp_copy = tmp_path / "Tutorial_A.IPP"
+    shutil.copy2(TUTORIAL_IPP, ipp_copy)
+
+    async def invoke(srv, name: str, arguments: dict | None = None):
+        handler = srv.get_request_handler("tools/call").handler
+        result = await handler(None, SimpleNamespace(name=name, arguments=arguments or {}))
+        payload = json.loads(result.content[0].text)
+        return result.is_error, payload
+
+    srv_ro = server.create_server(ipp_copy, allow_write=False)
+    err, denied = asyncio.run(
+        invoke(srv_ro, "upsert_tag", {"name": "VALVE_1", "address": "CIO/00002.00"})
+    )
+    assert err is True
+    assert "allow-write" in denied["error"]
+
+    srv_rw = server.create_server(ipp_copy, allow_write=True)
+    err, added = asyncio.run(
+        invoke(
+            srv_rw,
+            "upsert_tag",
+            {
+                "name": "VALVE_1",
+                "address": "CIO/00002.00",
+                "datatype": "BOOL",
+                "host": 1,
+                "comment": "Inlet Valve Solenoid",
+                "backup": False,
+            },
+        )
+    )
+    assert not err
+    assert added["created"] is True
+    assert added["tag"]["name"] == "VALVE_1"
+    assert added["tag"]["comment"] == "Inlet Valve Solenoid"
+
+    err, hits = asyncio.run(invoke(srv_rw, "search_project", {"query": "Solenoid"}))
+    assert not err
+    assert any(h["type"] == "tag" and h["name"] == "VALVE_1" for h in hits)
+
+    err, deleted = asyncio.run(
+        invoke(srv_rw, "delete_tag", {"name": "VALVE_1", "backup": False})
+    )
+    assert not err
+    assert deleted["deleted"]["name"] == "VALVE_1"
+
+    err, hits_after = asyncio.run(invoke(srv_rw, "search_project", {"query": "VALVE_1"}))
+    assert not err
+    assert hits_after == []
+
+    # Screen management tools (clone_screen, update_screen, set_screen_title offline, delete_screen)
+    err, denied_scr = asyncio.run(
+        invoke(srv_ro, "clone_screen", {"source_number": 0, "target_number": 6, "title": "Denied"})
+    )
+    assert err is True
+    assert "allow-write" in denied_scr["error"]
+
+    err, cloned = asyncio.run(
+        invoke(
+            srv_rw,
+            "clone_screen",
+            {"source_number": 0, "target_number": 6, "title": "Cloned Menu", "backup": False},
+        )
+    )
+    assert not err
+    assert cloned["screen"]["number"] == 6
+    assert cloned["screen"]["title"] == "Cloned Menu"
+
+    err, renamed = asyncio.run(
+        invoke(
+            srv_rw,
+            "set_screen_title",
+            {"number": 6, "title": "Renamed Offline", "backup": False},
+        )
+    )
+    assert not err
+    assert renamed["screen"]["title"] == "Renamed Offline"
+
+    err, updated_scr = asyncio.run(
+        invoke(
+            srv_rw,
+            "update_screen",
+            {"number": 6, "width": 640, "height": 480, "bg_color": 3, "backup": False},
+        )
+    )
+    assert not err
+    assert updated_scr["screen"]["width"] == 640
+    assert updated_scr["screen"]["height"] == 480
+    assert updated_scr["screen"]["bg_color"] == 3
+
+    err, del_scr = asyncio.run(invoke(srv_rw, "delete_screen", {"number": 6, "backup": False}))
+    assert not err
+    assert del_scr["deleted"]["number"] == 6

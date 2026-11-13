@@ -25,8 +25,12 @@ and saves with `Ctrl+S`. Geometry and new screens still need UI automation.
 Merged with `multi-plc-agent`: the router starts both Omron backends and exposes
 `omron_*` (PLC) plus `omron_hmi_*` (HMI) from one MCP endpoint.
 
-Screen creation and screen-title editing are implemented via UI automation
-(`omron_hmi_add_screen`, `omron_hmi_set_screen_title`). Object/part authoring
+Screen creation, cloning, property editing (`title`, `width`, `height`,
+`bg_color`), deletion, and MDI screen switching are implemented via offline
+`.IPW` header + `SymbolTable.mdb` manipulation and UI automation
+(`omron_hmi_add_screen`, `omron_hmi_set_screen_title`,
+`omron_hmi_update_screen`, `omron_hmi_clone_screen`, `omron_hmi_delete_screen`,
+`omron_hmi_switch_screen`). Object/part authoring
 and editing use `comp_editor.py` and the `nsdclip::comp` XML clipboard bridge:
 `omron_hmi_copy_comp_xml` returns the active screen's `<elementclip>` XML (or
 `omron_hmi_comp_new_clip` creates a blank one), `omron_hmi_comp_add_part`,
@@ -37,7 +41,14 @@ offline, and `omron_hmi_paste_comp_xml` pastes modified XML into the active
 screen and saves. Exported CSV tables (`Caption.csv`, `Alarm.csv`) can also be
 inspected and edited directly via `omron_hmi_csv_list_captions`,
 `omron_hmi_csv_set_caption`, `omron_hmi_csv_list_alarms`, and
-`omron_hmi_csv_upsert_alarm`.
+`omron_hmi_csv_upsert_alarm`. Symbol-table tags in `SymbolTable.mdb` (both
+schema Version 201 `[Symbol]` and Version 302 `[Symbol3]`/`[Address]`/`[Type]`,
+plus `[IOComment]`) can be read and updated offline via `omron_hmi_list_tags`,
+`omron_hmi_upsert_tag`, and `omron_hmi_delete_tag`. Cross-backend PLC $\leftrightarrow$
+HMI address conversion, symbol-table audit, and batch synchronization from
+CX-Programmer `.cxt`/`.cxp` projects are provided via
+`omron_hmi_convert_plc_address`, `omron_hmi_audit_plc_sync`, and
+`omron_hmi_sync_plc_symbols`.
 
 Read-only probes:
 

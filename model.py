@@ -58,9 +58,10 @@ class Screen:
     height: int | None
     parts: list[Part] = field(default_factory=list)
     source: str | None = None
+    bg_color: int | None = None
 
     def as_dict(self) -> dict[str, Any]:
-        return {
+        data = {
             "number": self.number,
             "id": self.screen_id,
             "title": self.title,
@@ -69,6 +70,9 @@ class Screen:
             "part_count": len(self.parts),
             "source": self.source,
         }
+        if self.bg_color is not None:
+            data["bg_color"] = self.bg_color
+        return data
 
 
 @dataclass
@@ -79,6 +83,7 @@ class Tag:
     datatype: str | None = None
     host: int | None = None
     comment: str | None = None
+    visible: bool = True
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -88,6 +93,7 @@ class Tag:
             "datatype": self.datatype,
             "host": self.host,
             "comment": self.comment,
+            "visible": self.visible,
         }
 
 

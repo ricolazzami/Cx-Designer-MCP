@@ -24,14 +24,16 @@ READ_TOOLS = [
     "project_summary", "reload_project", "list_screens", "get_screen", "list_parts", "get_part",
     "list_tags", "search_project", "validate_project", "describe_format",
     "export_csv", "csv_list_captions", "csv_list_alarms", "csv_list_strings",
-    "get_comp_xml", "copy_comp_xml",
+    "get_comp_xml", "copy_comp_xml", "switch_screen",
     "comp_new_clip", "comp_list_parts", "comp_add_part", "comp_clone_part",
     "comp_set_part_text", "comp_set_part_address",
     "comp_move_part", "comp_resize_part", "comp_delete_part",
+    "convert_plc_address", "audit_plc_sync",
 ]
 WRITE_TOOLS = [
     "commit_project", "import_csv", "csv_set_caption", "csv_upsert_alarm", "csv_upsert_string",
-    "save_project", "add_screen", "set_screen_title", "paste_comp_xml",
+    "save_project", "add_screen", "set_screen_title", "update_screen", "clone_screen", "delete_screen",
+    "paste_comp_xml", "upsert_tag", "delete_tag", "sync_plc_symbols",
 ]
 
 
@@ -47,7 +49,12 @@ def build_tools() -> list[types.Tool]:
         types.Tool(name="get_screen", description="Read one screen and its placed parts.", inputSchema=schema({"number": {"type": "integer", "minimum": 0}}, ["number"])),
         types.Tool(name="list_parts", description="List the placed parts of one screen.", inputSchema=schema({"number": {"type": "integer", "minimum": 0}}, ["number"])),
         types.Tool(name="get_part", description="Read one placed part by screen number and 0-based index.", inputSchema=schema({"number": {"type": "integer", "minimum": 0}, "index": {"type": "integer", "minimum": 0}}, ["number", "index"])),
-        types.Tool(name="list_tags", description="List symbol-table tags (name, address, datatype).", inputSchema=schema({})),
+        types.Tool(name="list_tags", description="List symbol-table tags (name, address, datatype, host, comment, visible).", inputSchema=schema({})),
+        types.Tool(name="upsert_tag", description="Add or update a tag/symbol in SymbolTable.mdb (requires --allow-write).", inputSchema=schema({"name": {"type": "string", "minLength": 1}, "address": {"type": "string", "minLength": 1}, "datatype": {"type": "string"}, "host": {"type": "integer"}, "comment": {"type": "string"}, "visible": {"type": "boolean"}, "key": {"type": "integer", "minimum": 1}, "backup": {"type": "boolean"}}, ["name", "address"])),
+        types.Tool(name="delete_tag", description="Delete a tag/symbol from SymbolTable.mdb by name or numeric key (requires --allow-write).", inputSchema=schema({"name": {"type": "string"}, "key": {"type": "integer", "minimum": 1}, "backup": {"type": "boolean"}})),
+        types.Tool(name="convert_plc_address", description="Convert between CX-Programmer PLC address (e.g. '0.00', 'W20.05', 'D100') and CX-Designer HMI address (e.g. 'CIO/00000.00', 'WR/00020.05', 'DM/00100').", inputSchema=schema({"address": {"type": "string", "minLength": 1}, "datatype": {"type": "string"}, "host": {"type": "integer"}}, ["address"])),
+        types.Tool(name="audit_plc_sync", description="Compare PLC symbols (from a .cxt/.cxp file or symbol list) against HMI SymbolTable.mdb tags and report missing or mismatched tags.", inputSchema=schema({"plc_path": {"type": "string"}, "symbols": {"type": "array", "items": {"type": "object"}}, "host": {"type": "integer"}})),
+        types.Tool(name="sync_plc_symbols", description="Synchronize PLC symbols (from a .cxt/.cxp file or symbol list) into HMI SymbolTable.mdb (requires --allow-write unless dry_run=true).", inputSchema=schema({"plc_path": {"type": "string"}, "symbols": {"type": "array", "items": {"type": "object"}}, "host": {"type": "integer"}, "overwrite": {"type": "boolean"}, "dry_run": {"type": "boolean"}, "backup": {"type": "boolean"}})),
         types.Tool(name="search_project", description="Search parts and tags for a text/address value.", inputSchema=schema({"query": {"type": "string", "minLength": 1}}, ["query"])),
         types.Tool(name="validate_project", description="Check screen ids, geometry and stray parts.", inputSchema=schema({})),
         types.Tool(name="describe_format", description="Describe an .xnp/.xnb container (zip/xml/binary, entries, root).", inputSchema=schema({})),
@@ -61,7 +68,11 @@ def build_tools() -> list[types.Tool]:
         types.Tool(name="csv_upsert_string", description="Add or update a StringTable entry by index in an exported CSV folder (requires --allow-write).", inputSchema=schema({"folder": {"type": "string", "minLength": 1}, "index": {"type": "integer", "minimum": 0}, "english": {"type": "string"}, "japanese": {"type": "string"}}, ["folder", "index", "english"])),
         types.Tool(name="save_project", description="Save the open CX-Designer project with a backup (requires --allow-write).", inputSchema=schema({"backup": {"type": "boolean"}})),
         types.Tool(name="add_screen", description="Create a new screen via CX-Designer (requires --allow-write and CX-Designer open).", inputSchema=schema({"number": {"type": "integer", "minimum": 0}, "title": {"type": "string", "minLength": 1}, "backup": {"type": "boolean"}}, ["number", "title"])),
-        types.Tool(name="set_screen_title", description="Rename the active screen through Screen/Sheet Properties (requires --allow-write).", inputSchema=schema({"title": {"type": "string", "minLength": 1}, "backup": {"type": "boolean"}}, ["title"])),
+        types.Tool(name="set_screen_title", description="Rename a screen by number offline in .IPW, or rename the active screen in CX-Designer GUI if number is omitted (requires --allow-write).", inputSchema=schema({"title": {"type": "string", "minLength": 1}, "number": {"type": "integer", "minimum": 0}, "backup": {"type": "boolean"}}, ["title"])),
+        types.Tool(name="update_screen", description="Update screen properties (title, width, height, bg_color) offline in PNLPGxxx.IPW header (requires --allow-write).", inputSchema=schema({"number": {"type": "integer", "minimum": 0}, "title": {"type": "string"}, "width": {"type": "integer", "minimum": 1}, "height": {"type": "integer", "minimum": 1}, "bg_color": {"type": "integer", "minimum": 0}, "backup": {"type": "boolean"}}, ["number"])),
+        types.Tool(name="clone_screen", description="Clone an existing screen (PNLPGxxx.IPW and SymbolTable.mdb form links) to a new screen number offline (requires --allow-write).", inputSchema=schema({"source_number": {"type": "integer", "minimum": 0}, "target_number": {"type": "integer", "minimum": 0}, "title": {"type": "string"}, "width": {"type": "integer", "minimum": 1}, "height": {"type": "integer", "minimum": 1}, "bg_color": {"type": "integer", "minimum": 0}, "overwrite": {"type": "boolean"}, "backup": {"type": "boolean"}}, ["source_number", "target_number"])),
+        types.Tool(name="delete_screen", description="Delete a screen (PNLPGxxx.IPW and SymbolTable.mdb form records) by number offline with backup (requires --allow-write).", inputSchema=schema({"number": {"type": "integer", "minimum": 0}, "backup": {"type": "boolean"}}, ["number"])),
+        types.Tool(name="switch_screen", description="Activate an open screen MDI window by number in CX-Designer GUI.", inputSchema=schema({"number": {"type": "integer", "minimum": 0}}, ["number"])),
         types.Tool(name="get_comp_xml", description="Read the nsdclip::comp XML currently on the clipboard.", inputSchema=schema({})),
         types.Tool(name="copy_comp_xml", description="Copy all objects on the active screen (Ctrl+A/C) and return the nsdclip::comp XML.", inputSchema=schema({})),
         types.Tool(name="comp_new_clip", description="Create a blank elementclip XML document for authoring parts from scratch.", inputSchema=schema({"system_version": {"type": "string"}, "annexdir": {"type": "string"}})),
@@ -103,6 +114,53 @@ def create_server(project_path: str | Path, allow_write: bool = False, nsd_path:
                 result = project.get_part(arguments["number"], arguments["index"])
             elif name == "list_tags":
                 result = project.list_tags()
+            elif name == "upsert_tag":
+                if not allow_write:
+                    raise PermissionError("Penulisan dinonaktifkan. Jalankan server dengan --allow-write.")
+                result = project.upsert_tag(
+                    name=arguments["name"],
+                    address=arguments["address"],
+                    datatype=arguments.get("datatype", "BOOL"),
+                    host=int(arguments.get("host", 1)),
+                    comment=arguments.get("comment"),
+                    visible=bool(arguments.get("visible", True)),
+                    key=int(arguments["key"]) if arguments.get("key") is not None else None,
+                    backup=bool(arguments.get("backup", True)),
+                )
+            elif name == "delete_tag":
+                if not allow_write:
+                    raise PermissionError("Penulisan dinonaktifkan. Jalankan server dengan --allow-write.")
+                target_id = arguments.get("key") if arguments.get("key") is not None else arguments.get("name")
+                if target_id is None or (isinstance(target_id, str) and not target_id.strip()):
+                    raise ValueError("provide 'name' or 'key' to delete_tag")
+                result = project.delete_tag(
+                    target_id,
+                    backup=bool(arguments.get("backup", True)),
+                )
+            elif name == "convert_plc_address":
+                result = project.convert_plc_address(
+                    arguments["address"],
+                    datatype=arguments.get("datatype"),
+                    host=int(arguments.get("host", 1)),
+                )
+            elif name == "audit_plc_sync":
+                result = project.audit_plc_sync(
+                    plc_path=arguments.get("plc_path"),
+                    symbols=arguments.get("symbols"),
+                    host=int(arguments.get("host", 1)),
+                )
+            elif name == "sync_plc_symbols":
+                dry_run = bool(arguments.get("dry_run", False))
+                if not dry_run and not allow_write:
+                    raise PermissionError("Penulisan dinonaktifkan. Jalankan server dengan --allow-write.")
+                result = project.sync_plc_symbols(
+                    plc_path=arguments.get("plc_path"),
+                    symbols=arguments.get("symbols"),
+                    host=int(arguments.get("host", 1)),
+                    overwrite=bool(arguments.get("overwrite", True)),
+                    dry_run=dry_run,
+                    backup=bool(arguments.get("backup", True)),
+                )
             elif name == "search_project":
                 result = project.search(arguments["query"])
             elif name == "validate_project":
@@ -276,20 +334,61 @@ def create_server(project_path: str | Path, allow_write: bool = False, nsd_path:
                 bridge.designer.main().type_keys("^s")
                 project.reload()
                 result = {"ok": True, "xml_bytes": size, "replaced": bool(arguments.get("replace", False)), "saved": True, "backup": saved}
+            elif name == "switch_screen":
+                from ui.screen_bridge import ScreenBridge
+                result = {"ok": True, **ScreenBridge(nsd_path).switch_screen(int(arguments["number"]))}
+            elif name == "update_screen":
+                if not allow_write:
+                    raise PermissionError("Penulisan dinonaktifkan. Jalankan server dengan --allow-write.")
+                result = project.update_screen(
+                    int(arguments["number"]),
+                    title=arguments.get("title"),
+                    width=int(arguments["width"]) if arguments.get("width") is not None else None,
+                    height=int(arguments["height"]) if arguments.get("height") is not None else None,
+                    bg_color=int(arguments["bg_color"]) if arguments.get("bg_color") is not None else None,
+                    backup=bool(arguments.get("backup", True)),
+                )
+            elif name == "clone_screen":
+                if not allow_write:
+                    raise PermissionError("Penulisan dinonaktifkan. Jalankan server dengan --allow-write.")
+                result = project.clone_screen(
+                    int(arguments["source_number"]),
+                    int(arguments["target_number"]),
+                    title=arguments.get("title"),
+                    width=int(arguments["width"]) if arguments.get("width") is not None else None,
+                    height=int(arguments["height"]) if arguments.get("height") is not None else None,
+                    bg_color=int(arguments["bg_color"]) if arguments.get("bg_color") is not None else None,
+                    overwrite=bool(arguments.get("overwrite", False)),
+                    backup=bool(arguments.get("backup", True)),
+                )
+            elif name == "delete_screen":
+                if not allow_write:
+                    raise PermissionError("Penulisan dinonaktifkan. Jalankan server dengan --allow-write.")
+                result = project.delete_screen(
+                    int(arguments["number"]),
+                    backup=bool(arguments.get("backup", True)),
+                )
             elif name in {"add_screen", "set_screen_title"}:
                 if not allow_write:
                     raise PermissionError("Penulisan dinonaktifkan. Jalankan server dengan --allow-write.")
-                from safety import backup_project
-                from ui.screen_bridge import ScreenBridge
-                saved = backup_project(project.path) if arguments.get("backup", True) else None
-                bridge = ScreenBridge(nsd_path)
-                if name == "add_screen":
-                    changed = bridge.add_screen(arguments["number"], arguments["title"])
+                if name == "set_screen_title" and arguments.get("number") is not None:
+                    result = project.update_screen(
+                        int(arguments["number"]),
+                        title=arguments["title"],
+                        backup=bool(arguments.get("backup", True)),
+                    )
                 else:
-                    changed = bridge.set_screen_title(arguments["title"])
-                bridge.designer.main().type_keys("^s")
-                project.reload()
-                result = {"ok": True, **changed, "saved": True, "backup": saved}
+                    from safety import backup_project
+                    from ui.screen_bridge import ScreenBridge
+                    saved = backup_project(project.path) if arguments.get("backup", True) else None
+                    bridge = ScreenBridge(nsd_path)
+                    if name == "add_screen":
+                        changed = bridge.add_screen(arguments["number"], arguments["title"])
+                    else:
+                        changed = bridge.set_screen_title(arguments["title"])
+                    bridge.designer.main().type_keys("^s")
+                    project.reload()
+                    result = {"ok": True, **changed, "saved": True, "backup": saved}
             elif name == "commit_project":
                 if not allow_write:
                     raise PermissionError("Penulisan dinonaktifkan. Jalankan server dengan --allow-write.")

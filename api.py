@@ -5,7 +5,9 @@ from pathlib import Path
 from typing import Any
 
 from model import HmiProject
-from readers import describe_xnp, read_ipp, read_ipw, read_nsz, read_xnp
+from plc_sync import audit_plc_hmi, convert_address, sync_plc_to_hmi
+from readers import delete_symbol, describe_xnp, read_ipp, read_ipw, read_nsz, read_xnp, upsert_symbol
+from writers.ipw import clone_ipw_screen, delete_ipw_screen, update_ipw_screen
 
 
 class HmiError(RuntimeError):
@@ -74,9 +76,170 @@ class SafeHmiProject:
                 if any(needle in field.lower() for field in fields):
                     hits.append({"type": "part", "screen": screen.number, **part.as_dict()})
         for tag in self.project.tags:
-            if needle in tag.name.lower() or needle in tag.address.lower():
+            tag_fields = [tag.name, tag.address, tag.comment or ""]
+            if any(needle in f.lower() for f in tag_fields):
                 hits.append({"type": "tag", **tag.as_dict()})
         return hits
+
+    # -- writes (SymbolTable.mdb) ----------------------------------------
+    def upsert_tag(
+        self,
+        name: str,
+        address: str,
+        datatype: str = "BOOL",
+        host: int = 1,
+        comment: str | None = None,
+        visible: bool = True,
+        key: int | None = None,
+        backup: bool = True,
+    ) -> dict[str, Any]:
+        if not self.allow_write:
+            raise HmiError("writing disabled; start the server with --allow-write")
+        res = upsert_symbol(
+            self.path,
+            name=name,
+            address=address,
+            datatype=datatype,
+            host=host,
+            comment=comment,
+            visible=visible,
+            key=key,
+            keep_backup=backup,
+        )
+        self.project = self._load()
+        return {"ok": True, **res}
+
+    def delete_tag(self, name_or_key: str | int, backup: bool = True) -> dict[str, Any]:
+        if not self.allow_write:
+            raise HmiError("writing disabled; start the server with --allow-write")
+        try:
+            res = delete_symbol(self.path, name_or_key, keep_backup=backup)
+        except KeyError as exc:
+            raise HmiError(str(exc)) from exc
+        self.project = self._load()
+        return {"ok": True, **res}
+
+    # -- writes (Screens: .IPW + SymbolTable.mdb) ------------------------
+    def update_screen(
+        self,
+        number: int,
+        *,
+        title: str | None = None,
+        width: int | None = None,
+        height: int | None = None,
+        bg_color: int | None = None,
+        backup: bool = True,
+    ) -> dict[str, Any]:
+        if not self.allow_write:
+            raise HmiError("writing disabled; start the server with --allow-write")
+        try:
+            res = update_ipw_screen(
+                self.path,
+                number,
+                title=title,
+                width=width,
+                height=height,
+                bg_color=bg_color,
+                keep_backup=backup,
+            )
+        except (FileNotFoundError, ValueError) as exc:
+            raise HmiError(str(exc)) from exc
+        self.project = self._load()
+        return {"ok": True, **res}
+
+    def clone_screen(
+        self,
+        source_number: int,
+        target_number: int,
+        *,
+        title: str | None = None,
+        width: int | None = None,
+        height: int | None = None,
+        bg_color: int | None = None,
+        overwrite: bool = False,
+        backup: bool = True,
+    ) -> dict[str, Any]:
+        if not self.allow_write:
+            raise HmiError("writing disabled; start the server with --allow-write")
+        try:
+            res = clone_ipw_screen(
+                self.path,
+                source_number,
+                target_number,
+                title=title,
+                width=width,
+                height=height,
+                bg_color=bg_color,
+                overwrite=overwrite,
+                keep_backup=backup,
+            )
+        except (FileNotFoundError, FileExistsError, ValueError) as exc:
+            raise HmiError(str(exc)) from exc
+        self.project = self._load()
+        return {"ok": True, **res}
+
+    def delete_screen(self, number: int, *, backup: bool = True) -> dict[str, Any]:
+        if not self.allow_write:
+            raise HmiError("writing disabled; start the server with --allow-write")
+        try:
+            res = delete_ipw_screen(self.path, number, keep_backup=backup)
+        except FileNotFoundError as exc:
+            raise HmiError(str(exc)) from exc
+        self.project = self._load()
+        return {"ok": True, **res}
+
+    # -- cross-backend PLC <-> HMI sync ----------------------------------
+    def convert_plc_address(
+        self,
+        address: str,
+        datatype: str | None = None,
+        host: int = 1,
+    ) -> dict[str, Any]:
+        try:
+            return {"ok": True, **convert_address(address, datatype=datatype, default_host=host)}
+        except ValueError as exc:
+            raise HmiError(str(exc)) from exc
+
+    def audit_plc_sync(
+        self,
+        *,
+        plc_path: str | Path | None = None,
+        symbols: list[dict[str, Any]] | None = None,
+        host: int = 1,
+    ) -> dict[str, Any]:
+        try:
+            res = audit_plc_hmi(self.path, plc_path=plc_path, symbols=symbols, host=host)
+            return {"ok": True, **res}
+        except (FileNotFoundError, ValueError) as exc:
+            raise HmiError(str(exc)) from exc
+
+    def sync_plc_symbols(
+        self,
+        *,
+        plc_path: str | Path | None = None,
+        symbols: list[dict[str, Any]] | None = None,
+        host: int = 1,
+        overwrite: bool = True,
+        dry_run: bool = False,
+        backup: bool = True,
+    ) -> dict[str, Any]:
+        if not dry_run and not self.allow_write:
+            raise HmiError("writing disabled; start the server with --allow-write")
+        try:
+            res = sync_plc_to_hmi(
+                self.path,
+                plc_path=plc_path,
+                symbols=symbols,
+                host=host,
+                overwrite=overwrite,
+                dry_run=dry_run,
+                keep_backup=backup,
+            )
+        except (FileNotFoundError, ValueError) as exc:
+            raise HmiError(str(exc)) from exc
+        if not dry_run:
+            self.project = self._load()
+        return {"ok": True, **res}
 
     # -- safety ----------------------------------------------------------
     def validate(self) -> dict[str, Any]:

@@ -17,15 +17,17 @@
 | `readers/ipp.py` | `.IPP` + project folder (screens, tags, system version) |
 | `readers/nsz.py` | `.nsz` ZIP-of-XML reader |
 | `readers/xnp.py` | `.xnp`/`.xnb` container detection |
-| `readers/mdb.py` | `SymbolTable.mdb` tag reader (pyodbc, read-only copy) |
+| `readers/mdb.py` | `SymbolTable.mdb` tag reader & atomic writer (`upsert_symbol`, `delete_symbol` for V201 & V302 schemas) |
 | `readers/cx_csv.py` | UTF-16 CSV text/alarm/dialog parser, writer, and row helpers |
 | `readers/csv_io.py` | CSV text/attribute tables |
 | `comp_editor.py` | Pure-Python XML editor for `nsdclip::comp` (`<elementclip>`) parts |
+| `plc_sync.py` | Cross-backend PLC (`.cxt`/`.cxp`) $\leftrightarrow$ HMI (`SymbolTable.mdb`) address converter, auditor, and batch synchronizer |
+| `writers/ipw.py` | Offline `.IPW` screen header editor, screen cloner, and screen deleter |
 | `writers/nsz.py` | controlled `.nsz` rewrite experiments |
 | `writers/clipboard.py` | `nsdclip::*` clipboard publisher |
 | `ui/designer.py` | pywinauto bridge (open, menus, Save As, dialogs) |
 | `ui/csv_bridge.py` | validated CSV export/import and save over the GUI |
-| `ui/screen_bridge.py` | GUI screen creation and screen-title editing |
+| `ui/screen_bridge.py` | GUI screen creation, title editing, and MDI screen switching |
 | `ui/comp_bridge.py` | `nsdclip::comp` XML copy/paste bridge |
 | `ui/folder_dialog.py` | `BFFM_SETSELECTIONW` helper for folder dialogs |
 | `safety.py` | backup and atomic write |
@@ -34,14 +36,16 @@
 ## MCP tools (child names)
 
 `project_summary`, `reload_project`, `list_screens`, `get_screen`, `list_parts`,
-`get_part`, `list_tags`, `search_project`, `validate_project`,
-`describe_format`, `export_csv`, `csv_list_captions`, `csv_set_caption`,
-`csv_list_alarms`, `csv_upsert_alarm`, `csv_list_strings`, `csv_upsert_string`,
-`import_csv`, `save_project`, `add_screen`, `set_screen_title`, `get_comp_xml`,
-`copy_comp_xml`, `comp_new_clip`, `comp_list_parts`, `comp_add_part`,
-`comp_clone_part`, `comp_set_part_text`, `comp_set_part_address`,
-`comp_move_part`, `comp_resize_part`, `comp_delete_part`, `paste_comp_xml`,
-`commit_project`.
+`get_part`, `list_tags`, `upsert_tag`, `delete_tag`, `convert_plc_address`,
+`audit_plc_sync`, `sync_plc_symbols`, `search_project`,
+`validate_project`, `describe_format`, `export_csv`, `csv_list_captions`,
+`csv_set_caption`, `csv_list_alarms`, `csv_upsert_alarm`, `csv_list_strings`,
+`csv_upsert_string`, `import_csv`, `save_project`, `add_screen`,
+`set_screen_title`, `update_screen`, `clone_screen`, `delete_screen`,
+`switch_screen`, `get_comp_xml`, `copy_comp_xml`, `comp_new_clip`,
+`comp_list_parts`, `comp_add_part`, `comp_clone_part`, `comp_set_part_text`,
+`comp_set_part_address`, `comp_move_part`, `comp_resize_part`,
+`comp_delete_part`, `paste_comp_xml`, `commit_project`.
 
 The router prefixes them with `omron_hmi_`, e.g. `omron_hmi_list_screens`.
 

@@ -130,3 +130,50 @@ class ScreenBridge:
         time.sleep(0.3)
         self._main().type_keys("%3")
         time.sleep(0.5)
+
+    def list_open_screens(self) -> list[dict]:
+        clients = [child for child in self._main().children() if child.class_name() == "MDIClient"]
+        if not clients:
+            return []
+        result: list[dict] = []
+        for mdi in clients[0].children():
+            try:
+                text = mdi.window_text().strip()
+            except Exception:
+                continue
+            if ":" not in text:
+                continue
+            prefix, _, title = text.partition(":")
+            try:
+                num = int(prefix, 16)
+            except ValueError:
+                continue
+            result.append({"number": num, "id": f"{num:04X}", "title": title, "window_text": text})
+        return result
+
+    def switch_screen(self, number: int) -> dict:
+        self._main().set_focus()
+        time.sleep(0.2)
+        clients = [child for child in self._main().children() if child.class_name() == "MDIClient"]
+        if not clients:
+            raise DesignerError("MDIClient not found in CX-Designer window")
+        client = clients[0]
+        target_hex = f"{number:04X}:"
+        target_dec = f"{number}:"
+        for mdi in client.children():
+            try:
+                text = mdi.window_text().strip()
+            except Exception:
+                continue
+            upper = text.upper()
+            if upper.startswith(target_hex) or upper.startswith(target_dec):
+                # WM_MDIACTIVATE = 0x0222
+                try:
+                    client.send_message(0x0222, mdi.handle, 0)
+                except Exception:
+                    pass
+                mdi.set_focus()
+                time.sleep(0.3)
+                _, _, title = text.partition(":")
+                return {"number": number, "id": f"{number:04X}", "title": title, "active": True}
+        raise DesignerError(f"screen {number} ({target_hex[:-1]}) is not open in MDIClient")
