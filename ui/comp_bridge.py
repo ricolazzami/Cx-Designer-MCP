@@ -73,7 +73,10 @@ class CompBridge:
         return data[start:end + len(b"</elementclip>")]
 
     @staticmethod
-    def pad(xml: bytes, size: int = DEFAULT_SIZE) -> bytes:
+    def pad(xml: bytes, size: int | None = DEFAULT_SIZE) -> bytes:
+        if size is None:
+            blocks = max(3, (len(xml) + 4096) // 4096)
+            size = blocks * 4096
         if len(xml) > size:
             raise DesignerError(f"XML is {len(xml)} bytes, larger than pad size {size}")
         return xml + b"\x00" * (size - len(xml))
@@ -89,7 +92,7 @@ class CompBridge:
         time.sleep(1.0)
         return self.extract_xml(self.read())
 
-    def paste_xml(self, xml: str | bytes, size: int = DEFAULT_SIZE) -> int:
+    def paste_xml(self, xml: str | bytes, size: int | None = None, replace: bool = False) -> int:
         if isinstance(xml, str):
             xml = xml.encode("utf-8")
         data = self.pad(xml, size)
@@ -97,6 +100,11 @@ class CompBridge:
         view = self._active_view()
         view.set_focus()
         time.sleep(0.4)
+        if replace:
+            view.type_keys("^a")
+            time.sleep(0.3)
+            view.type_keys("{DELETE}")
+            time.sleep(0.5)
         view.type_keys("^v")
         time.sleep(2.0)
         return len(xml)

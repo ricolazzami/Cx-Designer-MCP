@@ -129,15 +129,32 @@ def _int(value: str | None) -> int | None:
             return None
 
 
-def part_from_element(elem: ET.Element, index: int) -> Part:
+def _resolve_part_address(elem: ET.Element, symbols: dict[str, str] | None = None) -> str | None:
+    address = elem.find("addresstable/address")
+    if address is None:
+        address = elem.find("address")
+    if address is not None and address.get("address"):
+        return address.get("address")
+    symbols = symbols or {}
+    for attr in ("ref", "wref", "rref1"):
+        ref_key = elem.get(attr)
+        if ref_key and ref_key in symbols:
+            return symbols[ref_key]
+    str_ref = elem.find("stringrefs/stringref")
+    if str_ref is not None and str_ref.get("ref") in symbols:
+        return symbols[str_ref.get("ref", "")]
+    ref_prop = elem.find("referencelist/refproperty")
+    if ref_prop is not None and ref_prop.get("ref") in symbols:
+        return symbols[ref_prop.get("ref", "")]
+    return None
+
+
+def part_from_element(elem: ET.Element, index: int, symbols: dict[str, str] | None = None) -> Part:
     pos = elem.find("pos")
     size = elem.find("size")
     caption = elem.find("captions/caption")
     if caption is None:
         caption = elem.find("caption")
-    address = elem.find("addresstable/address")
-    if address is None:
-        address = elem.find("address")
     part = Part(
         tag=elem.tag,
         index=index,
@@ -148,29 +165,29 @@ def part_from_element(elem: ET.Element, index: int) -> Part:
         object_id=elem.get("id"),
         zorder=_int(elem.get("zorder")),
         caption=caption.get("caption") if caption is not None else None,
-        address=address.get("address") if address is not None else None,
+        address=_resolve_part_address(elem, symbols),
     )
     return part
 
 
-def parts_from_screen(elem: ET.Element) -> list[Part]:
+def parts_from_screen(elem: ET.Element, symbols: dict[str, str] | None = None) -> list[Part]:
     parts: list[Part] = []
     for child in elem:
         if child.tag in META_TAGS:
             continue
         if child.find("pos") is None and child.tag not in {"rect", "table"}:
             continue
-        parts.append(part_from_element(child, len(parts)))
+        parts.append(part_from_element(child, len(parts), symbols=symbols))
     return parts
 
 
-def screen_from_element(elem: ET.Element, source: str | None = None) -> Screen:
+def screen_from_element(elem: ET.Element, source: str | None = None, symbols: dict[str, str] | None = None) -> Screen:
     return Screen(
         number=_int(elem.get("number")),
         screen_id=elem.get("id"),
         title=elem.get("title"),
         width=_int(elem.get("width")),
         height=_int(elem.get("height")),
-        parts=parts_from_screen(elem),
+        parts=parts_from_screen(elem, symbols=symbols),
         source=source,
     )

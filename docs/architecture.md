@@ -18,7 +18,9 @@
 | `readers/nsz.py` | `.nsz` ZIP-of-XML reader |
 | `readers/xnp.py` | `.xnp`/`.xnb` container detection |
 | `readers/mdb.py` | `SymbolTable.mdb` tag reader (pyodbc, read-only copy) |
+| `readers/cx_csv.py` | UTF-16 CSV text/alarm/dialog parser, writer, and row helpers |
 | `readers/csv_io.py` | CSV text/attribute tables |
+| `comp_editor.py` | Pure-Python XML editor for `nsdclip::comp` (`<elementclip>`) parts |
 | `writers/nsz.py` | controlled `.nsz` rewrite experiments |
 | `writers/clipboard.py` | `nsdclip::*` clipboard publisher |
 | `ui/designer.py` | pywinauto bridge (open, menus, Save As, dialogs) |
@@ -31,22 +33,33 @@
 
 ## MCP tools (child names)
 
-`project_summary`, `list_screens`, `get_screen`, `list_parts`, `get_part`,
-`list_tags`, `search_project`, `validate_project`, `describe_format`,
-`export_csv`, `import_csv`, `save_project`, `add_screen`, `set_screen_title`,
-`get_comp_xml`, `copy_comp_xml`, `paste_comp_xml`, `commit_project`.
+`project_summary`, `reload_project`, `list_screens`, `get_screen`, `list_parts`,
+`get_part`, `list_tags`, `search_project`, `validate_project`,
+`describe_format`, `export_csv`, `csv_list_captions`, `csv_set_caption`,
+`csv_list_alarms`, `csv_upsert_alarm`, `csv_list_strings`, `csv_upsert_string`,
+`import_csv`, `save_project`, `add_screen`, `set_screen_title`, `get_comp_xml`,
+`copy_comp_xml`, `comp_new_clip`, `comp_list_parts`, `comp_add_part`,
+`comp_clone_part`, `comp_set_part_text`, `comp_set_part_address`,
+`comp_move_part`, `comp_resize_part`, `comp_delete_part`, `paste_comp_xml`,
+`commit_project`.
 
 The router prefixes them with `omron_hmi_`, e.g. `omron_hmi_list_screens`.
 
 `export_csv` / `import_csv` / `save_project` / `add_screen` /
 `set_screen_title` need CX-Designer running with the target project.
-`import_csv`, `save_project`, `add_screen` and `set_screen_title` require
-`--allow-write`; the import and screen paths save with `Ctrl+S` afterwards.
-Part-level editing uses the `nsdclip::comp` bridge: `copy_comp_xml` returns the
-`<elementclip>` XML for the active screen, `paste_comp_xml` pads it to 12288
-bytes, publishes it, pastes it into the active screen and saves. The XML can be
-modified (text, addresses, geometry) before pasting. The custom-drawn Property
-List is not needed for this path.
+`import_csv`, `csv_set_caption`, `csv_upsert_alarm`, `csv_upsert_string`,
+`save_project`, `add_screen`, `set_screen_title`, `paste_comp_xml`, and
+`commit_project` require `--allow-write`; the GUI write paths save with `Ctrl+S`
+and reload the in-memory project afterwards.
+Part-level authoring and editing uses `comp_editor.py` plus the `nsdclip::comp`
+bridge: `copy_comp_xml` returns the `<elementclip>` XML for the active screen
+(or `comp_new_clip` creates a blank one), `comp_add_part` / `comp_clone_part` /
+`comp_set_part_text` / `comp_set_part_address` / `comp_move_part` /
+`comp_resize_part` / `comp_delete_part` manipulate the XML offline, and
+`paste_comp_xml` pads it (auto-scaling in 4096-byte blocks above 12288 bytes),
+optionally clears existing screen objects first (`replace=true`), publishes it,
+pastes it into the active screen and saves. The custom-drawn Property List is
+not needed for this path.
 
 ## Safety
 

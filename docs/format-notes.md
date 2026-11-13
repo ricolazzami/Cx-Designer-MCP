@@ -19,30 +19,38 @@ A legacy project is a folder plus a sibling `.IPP`:
 
 ## `.IPW` screen file
 
-- Uncompressed. No `PK`, no zlib/gzip. Entropy 1.2-4.3 depending on content.
-- Header is 0x54 bytes:
+- Header is `0x20A` (522) bytes (stored as `uint16` at `0x06`):
   - `0x00` magic `44 09 27 08`
   - `0x04` version `01 03`
-  - `0x06` uint16 constant `0x020a` (522)
+  - `0x06` uint16 header size `0x020a` (522)
   - `0x0a` uint16 width, `0x0c` uint16 height
-  - `0x0e` uint16 screen kind (7 = screen, 1 = sheet, 3 = system)
-  - `0x54` UTF-16 screen name, then a second UTF-16 string
-- Placed objects carry geometry as four uint16 (x, y, w, h) at `marker - 24`.
-  Verified examples:
-  - `$$ILC_RECT` x=120 y=8 w=648 h=232
-  - `$$ILC_TABLE` x=144 y=16 w=624 h=144
-- Object marker strings: `$$ILC_RECT`, `$$ILC_TABLE`, `$$ILC_FRAME`, `LABEL`, `NUM`, `LBL`, `PBW`, `PBC`.
-- Repeated markers `01 81 00 00`; UTF-16 string length prefixes (`06 00` + `LABEL`).
-- Tail bytes vary per file, likely an integrity marker; not yet decoded.
-- NS8 sample uses a slightly different record layout than NS5 (geometry rule holds for the NS5/Tutorial sample, not yet confirmed for NS8).
+  - `0x0e` uint16 object count / screen attribute
+  - `0x5e` null-terminated UTF-16LE screen title inside a 64-byte (`WCHAR[32]`) buffer (residual characters after the first `\x00\x00` are unzeroed buffer tail from previous titles such as `Page000`)
+  - `0x1ba` uint16 body RLE flag (`0x0000` = uncompressed body as in System Ver 2.0 `Tutorial_A`; `0x000a` = byte-pair RLE compressed body starting at `0x20A` as in System Ver 5.0 / 7.0 / 8.4 `NS5_E`, `NS8_E`, `NS12_E`, `NS8_sample_E`)
+- **Byte-pair RLE compression (`0x1ba != 0`)**:
+  - Starting at offset `0x20A`, any two identical consecutive bytes `b, b` are followed by a 1-byte `count` (`0..255`), which expands to `2 + count` copies of `b`.
+  - After RLE expansion, all CX-Designer system versions (`2.0`, `5.0`, `7.0`, `8.4`, `8.5`) and models (`NS5`, `NS8`, `NS12`) share the **exact same** placed-object record layout.
+- **Placed-object record layout (in decompressed buffer)**:
+  - `marker - 28`: `uint16` object type code (e.g., `11` = Frame, `7` = Table, `10` = Label, `100` = Rect, `999` = Group, `1002` = Bit Button, `1003` = Command Button / MF, `1004` = Bit Lamp, `1006` = Numeral, `1014` = Bitmap)
+  - `marker - 26`: `uint16` object ID number (`pid` -> `f"{prefix}{pid:04d}"`, e.g., `FRM0000`, `PBW0017`, `PBC0018`, `LBL0001`)
+  - `marker - 24`: four signed `int16` bounding-box coordinates `(left, top, right, bottom)` = `(x1, y1, x2, y2)` where `x = x1`, `y = y1`, `width = x2 - x1`, `height = y2 - y1`.
+  - `marker - 16`: 12 bytes of flags/padding (at least 10 zero bytes; byte `marker - 5` is `0x00` in v2-v7 and `0x30` in v8.4)
+  - `marker - 4`: 4-byte serialized heap pointer
+  - `marker`: null-terminated UTF-16LE object marker inside a 32-byte (`WCHAR[16]`) buffer (`$$ILC_RECT`, `$$ILC_TABLE`, `$$ILC_FRAME`, `$$ILC_GROUP`, `$$ILC_LINE`, `PBW`, `PBC`, `PB`, `PL`, `WL`, `LBL`, `NUM`, `STR`, `LST`, `BMP`, `TMP`, `MF`, `ALS`, `ALM`, `THW`, `DAT`, `TIM`).
+  - Verified against ground-truth XML (`docs/comp-clip.xml` for `Tutorial_A/PNLPG001.IPW` and `temp.nsz` for `NS5_E/PNLPG000.IPW`):
+    - `Tutorial_A/PNLPG001.IPW`: `FRM0000` `(47, 47, 578, 278)` -> `x=47, y=47, w=531, h=231`; `PBW0017` `(50, 313, 194, 393)` -> `x=50, y=313, w=144, h=80`; `PBC0018` `(615, 47, 757, 123)` -> `x=615, y=47, w=142, h=76`; `LBL0001` `(119, 50, 260, 84)` -> `x=119, y=50, w=141, h=34`.
+    - `NS5_E/PNLPG000.IPW`: `PBC0013` `(41, 66, 141, 100)` -> `x=41, y=66, w=100, h=34`; `LBL0001` `(5, 3, 125, 28)` -> `x=5, y=3, w=120, h=25`.
+    - `NS8_sample_E/PNLPG000.IPW`: `LBL0001` `(120, 30, 520, 80)` -> `x=120, y=30, w=400, h=50`; `PBC0003` `(60, 170, 300, 270)` -> `x=60, y=170, w=240, h=100`.
 
 Writing `.IPW` is out of scope for v1.
 
 ## `.IPP` project document
 
-- Fixed 65,455 bytes, magic `43 09 27 08`, version `01 03`.
-- uint32 at `0x06` = 65,454 (`0xFFAE`), i.e. file size - 1.
-- UTF-16 project title, then `84 ff 00 00`, zeros to `0x140`, then a UTF-16 string table (`English`, `Japanese`, `Type 2`...`Type 12`).
+- Fixed 65,455 bytes (or 67,059 / 67,153 bytes with project macros), magic `43 09 27 08`, version `01 03`.
+- uint32 at `0x06` = 65,454 (`0xFFAE`), i.e. base header size - 1.
+- UTF-16 project title at `0x0a`, then `84 ff 00 00`, zeros to `0x140`, then a UTF-16 string table (`English`, `Japanese`, `Type 2`...`Type 15`).
+- `0x5610`: uint16 BCD system version (`0x0200` = `2.0`, `0x0500` = `5.0`, `0x0700` = `7.0`, `0x0840` = `8.4`, `0x0850` = `8.5`), verified across all 28 `.IPP` projects in the CX-Designer installation.
+- `0x5616`: null-terminated UTF-16LE HMI model string (`NS12-TS0□`, `NS5-TQ1X-V2`, `NS8-TV0X-V1`, `NS12-TS0X-V1`, `NS5-SQ0X-V1`).
 - The project document points at the sibling folder; the screens live in the `.IPW` files.
 
 ## `.nsz` template container

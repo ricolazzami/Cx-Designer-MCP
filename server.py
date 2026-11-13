@@ -20,13 +20,19 @@ except ImportError as exc:  # pragma: no cover
 
 from api import HmiError, SafeHmiProject
 
-READ_TOOLS = ["project_summary", "list_screens", "get_screen", "list_parts", "get_part",
-              "list_tags", "search_project", "validate_project", "describe_format",
-              "export_csv", "get_comp_xml", "copy_comp_xml",
-              "comp_list_parts", "comp_set_part_text", "comp_set_part_address",
-              "comp_move_part", "comp_resize_part", "comp_delete_part"]
-WRITE_TOOLS = ["commit_project", "import_csv", "save_project", "add_screen", "set_screen_title",
-               "paste_comp_xml"]
+READ_TOOLS = [
+    "project_summary", "reload_project", "list_screens", "get_screen", "list_parts", "get_part",
+    "list_tags", "search_project", "validate_project", "describe_format",
+    "export_csv", "csv_list_captions", "csv_list_alarms", "csv_list_strings",
+    "get_comp_xml", "copy_comp_xml",
+    "comp_new_clip", "comp_list_parts", "comp_add_part", "comp_clone_part",
+    "comp_set_part_text", "comp_set_part_address",
+    "comp_move_part", "comp_resize_part", "comp_delete_part",
+]
+WRITE_TOOLS = [
+    "commit_project", "import_csv", "csv_set_caption", "csv_upsert_alarm", "csv_upsert_string",
+    "save_project", "add_screen", "set_screen_title", "paste_comp_xml",
+]
 
 
 def schema(properties: dict[str, Any], required: list[str] | None = None) -> dict[str, Any]:
@@ -36,6 +42,7 @@ def schema(properties: dict[str, Any], required: list[str] | None = None) -> dic
 def build_tools() -> list[types.Tool]:
     return [
         types.Tool(name="project_summary", description="Summary of project model, system version, screens, parts and tags.", inputSchema=schema({})),
+        types.Tool(name="reload_project", description="Reload the project files from disk and return the updated summary.", inputSchema=schema({})),
         types.Tool(name="list_screens", description="List screens with number, id, title and size.", inputSchema=schema({})),
         types.Tool(name="get_screen", description="Read one screen and its placed parts.", inputSchema=schema({"number": {"type": "integer", "minimum": 0}}, ["number"])),
         types.Tool(name="list_parts", description="List the placed parts of one screen.", inputSchema=schema({"number": {"type": "integer", "minimum": 0}}, ["number"])),
@@ -46,18 +53,27 @@ def build_tools() -> list[types.Tool]:
         types.Tool(name="describe_format", description="Describe an .xnp/.xnb container (zip/xml/binary, entries, root).", inputSchema=schema({})),
         types.Tool(name="export_csv", description="Export all CX-Designer CSV tables to a folder (requires CX-Designer open).", inputSchema=schema({"folder": {"type": "string", "minLength": 1}}, ["folder"])),
         types.Tool(name="import_csv", description="Import all CSV tables from a folder and save (requires --allow-write and CX-Designer open). Use dry_run=true to validate only.", inputSchema=schema({"folder": {"type": "string", "minLength": 1}, "dry_run": {"type": "boolean"}, "backup": {"type": "boolean"}}, ["folder"])),
+        types.Tool(name="csv_list_captions", description="List caption rows from Caption.csv in an exported CSV folder.", inputSchema=schema({"folder": {"type": "string", "minLength": 1}, "screen": {"type": "string"}, "part_id": {"type": "string"}}, ["folder"])),
+        types.Tool(name="csv_set_caption", description="Update a caption row in Caption.csv in an exported CSV folder (requires --allow-write).", inputSchema=schema({"folder": {"type": "string", "minLength": 1}, "english": {"type": "string"}, "part_id": {"type": "string"}, "prop": {"type": "string"}, "screen": {"type": "string"}, "japanese": {"type": "string"}}, ["folder", "english"])),
+        types.Tool(name="csv_list_alarms", description="List alarm rows from Alarm.csv in an exported CSV folder.", inputSchema=schema({"folder": {"type": "string", "minLength": 1}}, ["folder"])),
+        types.Tool(name="csv_upsert_alarm", description="Add or update an alarm row in Alarm.csv in an exported CSV folder (requires --allow-write).", inputSchema=schema({"folder": {"type": "string", "minLength": 1}, "address": {"type": "string", "minLength": 1}, "message_en": {"type": "string"}, "display_type": {"type": "string"}, "priority": {"type": "string"}, "group_no": {"type": "string"}, "screen_no": {"type": "string"}, "auto_switch": {"type": "string"}, "message_ja": {"type": "string"}}, ["folder", "address", "message_en"])),
+        types.Tool(name="csv_list_strings", description="List string table rows from StringTable.csv or Caption.csv (StringTable-*) in an exported CSV folder.", inputSchema=schema({"folder": {"type": "string", "minLength": 1}}, ["folder"])),
+        types.Tool(name="csv_upsert_string", description="Add or update a StringTable entry by index in an exported CSV folder (requires --allow-write).", inputSchema=schema({"folder": {"type": "string", "minLength": 1}, "index": {"type": "integer", "minimum": 0}, "english": {"type": "string"}, "japanese": {"type": "string"}}, ["folder", "index", "english"])),
         types.Tool(name="save_project", description="Save the open CX-Designer project with a backup (requires --allow-write).", inputSchema=schema({"backup": {"type": "boolean"}})),
         types.Tool(name="add_screen", description="Create a new screen via CX-Designer (requires --allow-write and CX-Designer open).", inputSchema=schema({"number": {"type": "integer", "minimum": 0}, "title": {"type": "string", "minLength": 1}, "backup": {"type": "boolean"}}, ["number", "title"])),
         types.Tool(name="set_screen_title", description="Rename the active screen through Screen/Sheet Properties (requires --allow-write).", inputSchema=schema({"title": {"type": "string", "minLength": 1}, "backup": {"type": "boolean"}}, ["title"])),
         types.Tool(name="get_comp_xml", description="Read the nsdclip::comp XML currently on the clipboard.", inputSchema=schema({})),
         types.Tool(name="copy_comp_xml", description="Copy all objects on the active screen (Ctrl+A/C) and return the nsdclip::comp XML.", inputSchema=schema({})),
+        types.Tool(name="comp_new_clip", description="Create a blank elementclip XML document for authoring parts from scratch.", inputSchema=schema({"system_version": {"type": "string"}, "annexdir": {"type": "string"}})),
         types.Tool(name="comp_list_parts", description="List parts inside an elementclip XML string.", inputSchema=schema({"xml": {"type": "string", "minLength": 1}}, ["xml"])),
+        types.Tool(name="comp_add_part", description="Add a new part (label, bitlamp, bitbutton, wordbutton, commandbutton, numeralio, stringio) into elementclip XML.", inputSchema=schema({"xml": {"type": "string", "minLength": 1}, "part_type": {"type": "string", "minLength": 1}, "x": {"type": "integer", "minimum": 0}, "y": {"type": "integer", "minimum": 0}, "width": {"type": "integer", "minimum": 1}, "height": {"type": "integer", "minimum": 1}, "part_id": {"type": "string"}, "text": {"type": "string"}, "address": {"type": "string"}, "screen_number": {"type": "integer", "minimum": 0}, "hostname": {"type": "string"}, "datatype": {"type": "string"}}, ["xml", "part_type", "x", "y"])),
+        types.Tool(name="comp_clone_part", description="Duplicate an existing part by ID inside elementclip XML at a new (x, y) position with optional new text/address.", inputSchema=schema({"xml": {"type": "string", "minLength": 1}, "source_id": {"type": "string", "minLength": 1}, "x": {"type": "integer", "minimum": 0}, "y": {"type": "integer", "minimum": 0}, "new_id": {"type": "string"}, "text": {"type": "string"}, "address": {"type": "string"}, "hostname": {"type": "string"}, "datatype": {"type": "string"}}, ["xml", "source_id", "x", "y"])),
         types.Tool(name="comp_set_part_text", description="Edit caption text of a part by ID inside elementclip XML.", inputSchema=schema({"xml": {"type": "string", "minLength": 1}, "part_id": {"type": "string", "minLength": 1}, "text": {"type": "string"}, "caption_index": {"type": "integer", "minimum": 0}}, ["xml", "part_id", "text"])),
         types.Tool(name="comp_set_part_address", description="Update or link symbol address of a part by ID inside elementclip XML.", inputSchema=schema({"xml": {"type": "string", "minLength": 1}, "part_id": {"type": "string", "minLength": 1}, "address": {"type": "string", "minLength": 1}, "hostname": {"type": "string"}, "datatype": {"type": "string"}}, ["xml", "part_id", "address"])),
         types.Tool(name="comp_move_part", description="Move a part (x, y) by ID inside elementclip XML.", inputSchema=schema({"xml": {"type": "string", "minLength": 1}, "part_id": {"type": "string", "minLength": 1}, "x": {"type": "integer", "minimum": 0}, "y": {"type": "integer", "minimum": 0}}, ["xml", "part_id", "x", "y"])),
         types.Tool(name="comp_resize_part", description="Resize a part (width, height) by ID inside elementclip XML.", inputSchema=schema({"xml": {"type": "string", "minLength": 1}, "part_id": {"type": "string", "minLength": 1}, "width": {"type": "integer", "minimum": 1}, "height": {"type": "integer", "minimum": 1}}, ["xml", "part_id", "width", "height"])),
         types.Tool(name="comp_delete_part", description="Remove a part by ID inside elementclip XML.", inputSchema=schema({"xml": {"type": "string", "minLength": 1}, "part_id": {"type": "string", "minLength": 1}}, ["xml", "part_id"])),
-        types.Tool(name="paste_comp_xml", description="Paste an elementclip XML into the active screen and save (requires --allow-write).", inputSchema=schema({"xml": {"type": "string", "minLength": 1}, "size": {"type": "integer", "minimum": 1024}, "backup": {"type": "boolean"}}, ["xml"])),
+        types.Tool(name="paste_comp_xml", description="Paste an elementclip XML into the active screen (set replace=true to clear existing objects first) and save (requires --allow-write).", inputSchema=schema({"xml": {"type": "string", "minLength": 1}, "size": {"type": "integer", "minimum": 1024}, "replace": {"type": "boolean"}, "backup": {"type": "boolean"}}, ["xml"])),
         types.Tool(name="commit_project", description="Backup and save the open CX-Designer project (requires --allow-write).", inputSchema=schema({"backup": {"type": "boolean"}})),
     ]
 
@@ -75,6 +91,8 @@ def create_server(project_path: str | Path, allow_write: bool = False, nsd_path:
         try:
             if name == "project_summary":
                 result = project.summary()
+            elif name == "reload_project":
+                result = project.reload()
             elif name == "list_screens":
                 result = project.list_screens()
             elif name == "get_screen":
@@ -94,6 +112,58 @@ def create_server(project_path: str | Path, allow_write: bool = False, nsd_path:
             elif name == "export_csv":
                 from ui.csv_bridge import CsvBridge
                 result = {"ok": True, "folder": str(CsvBridge(nsd_path).export_all(arguments["folder"]))}
+            elif name == "csv_list_captions":
+                from readers.cx_csv import list_captions
+                rows = list_captions(arguments["folder"], screen=arguments.get("screen"), part_id=arguments.get("part_id"))
+                result = {"ok": True, "count": len(rows), "rows": rows}
+            elif name == "csv_set_caption":
+                if not allow_write:
+                    raise PermissionError("Penulisan dinonaktifkan. Jalankan server dengan --allow-write.")
+                from readers.cx_csv import update_caption_file
+                res = update_caption_file(
+                    arguments["folder"],
+                    english=arguments["english"],
+                    part_id=arguments.get("part_id"),
+                    prop=arguments.get("prop"),
+                    screen=arguments.get("screen"),
+                    japanese=arguments.get("japanese"),
+                )
+                result = {"ok": True, **res}
+            elif name == "csv_list_alarms":
+                from readers.cx_csv import list_alarms
+                rows = list_alarms(arguments["folder"])
+                result = {"ok": True, "count": len(rows), "rows": rows}
+            elif name == "csv_upsert_alarm":
+                if not allow_write:
+                    raise PermissionError("Penulisan dinonaktifkan. Jalankan server dengan --allow-write.")
+                from readers.cx_csv import upsert_alarm_file
+                res = upsert_alarm_file(
+                    arguments["folder"],
+                    address=arguments["address"],
+                    message_en=arguments["message_en"],
+                    display_type=arguments.get("display_type", "lowalarm"),
+                    priority=arguments.get("priority", "1"),
+                    group_no=arguments.get("group_no", "0"),
+                    screen_no=arguments.get("screen_no", "0"),
+                    auto_switch=arguments.get("auto_switch", "OFF"),
+                    message_ja=arguments.get("message_ja", ""),
+                )
+                result = {"ok": True, **res}
+            elif name == "csv_list_strings":
+                from readers.cx_csv import list_strings
+                rows = list_strings(arguments["folder"])
+                result = {"ok": True, "count": len(rows), "rows": rows}
+            elif name == "csv_upsert_string":
+                if not allow_write:
+                    raise PermissionError("Penulisan dinonaktifkan. Jalankan server dengan --allow-write.")
+                from readers.cx_csv import upsert_string_file
+                res = upsert_string_file(
+                    arguments["folder"],
+                    index=int(arguments["index"]),
+                    english=arguments["english"],
+                    japanese=arguments.get("japanese", ""),
+                )
+                result = {"ok": True, **res}
             elif name == "import_csv":
                 folder = arguments["folder"]
                 if arguments.get("dry_run"):
@@ -108,6 +178,7 @@ def create_server(project_path: str | Path, allow_write: bool = False, nsd_path:
                     bridge = CsvBridge(nsd_path)
                     bridge.import_all(folder)
                     bridge.save()
+                    project.reload()
                     result = {"ok": True, "folder": str(folder), "saved": True, "backup": saved}
             elif name == "save_project":
                 if not allow_write:
@@ -116,15 +187,54 @@ def create_server(project_path: str | Path, allow_write: bool = False, nsd_path:
                 from ui.csv_bridge import CsvBridge
                 saved = backup_project(project.path) if arguments.get("backup", True) else None
                 CsvBridge(nsd_path).save()
+                project.reload()
                 result = {"ok": True, "saved": True, "backup": saved}
             elif name in {"get_comp_xml", "copy_comp_xml"}:
                 from ui.comp_bridge import CompBridge
                 bridge = CompBridge(nsd_path)
                 xml = bridge.copy_active() if name == "copy_comp_xml" else bridge.extract_xml(bridge.read())
                 result = {"ok": True, "xml": xml.decode("utf-8", "replace")}
+            elif name == "comp_new_clip":
+                import comp_editor
+                new_xml = comp_editor.new_clip(
+                    system_version=arguments.get("system_version", "200"),
+                    annexdir=arguments.get("annexdir", ""),
+                )
+                result = {"ok": True, "xml": new_xml}
             elif name == "comp_list_parts":
                 import comp_editor
                 result = {"ok": True, "parts": comp_editor.list_parts(arguments["xml"])}
+            elif name == "comp_add_part":
+                import comp_editor
+                new_xml = comp_editor.add_part(
+                    arguments["xml"],
+                    part_type=arguments["part_type"],
+                    x=arguments["x"],
+                    y=arguments["y"],
+                    width=arguments.get("width", 100),
+                    height=arguments.get("height", 40),
+                    part_id=arguments.get("part_id"),
+                    text=arguments.get("text"),
+                    address=arguments.get("address"),
+                    screen_number=arguments.get("screen_number"),
+                    hostname=arguments.get("hostname", "HOST1"),
+                    datatype=arguments.get("datatype"),
+                )
+                result = {"ok": True, "xml": new_xml}
+            elif name == "comp_clone_part":
+                import comp_editor
+                new_xml = comp_editor.clone_part(
+                    arguments["xml"],
+                    source_id=arguments["source_id"],
+                    x=arguments["x"],
+                    y=arguments["y"],
+                    new_id=arguments.get("new_id"),
+                    text=arguments.get("text"),
+                    address=arguments.get("address"),
+                    hostname=arguments.get("hostname", "HOST1"),
+                    datatype=arguments.get("datatype", "BOOL"),
+                )
+                result = {"ok": True, "xml": new_xml}
             elif name == "comp_set_part_text":
                 import comp_editor
                 new_xml = comp_editor.set_part_text(arguments["xml"], arguments["part_id"], arguments["text"], arguments.get("caption_index", 0))
@@ -157,9 +267,15 @@ def create_server(project_path: str | Path, allow_write: bool = False, nsd_path:
                     raise ValueError(f"expected elementclip XML, got {root.tag}")
                 saved = backup_project(project.path) if arguments.get("backup", True) else None
                 bridge = CompBridge(nsd_path)
-                size = bridge.paste_xml(xml, int(arguments.get("size", 12288)))
+                raw_size = arguments.get("size")
+                size = bridge.paste_xml(
+                    xml,
+                    size=int(raw_size) if raw_size is not None else None,
+                    replace=bool(arguments.get("replace", False)),
+                )
                 bridge.designer.main().type_keys("^s")
-                result = {"ok": True, "xml_bytes": size, "saved": True, "backup": saved}
+                project.reload()
+                result = {"ok": True, "xml_bytes": size, "replaced": bool(arguments.get("replace", False)), "saved": True, "backup": saved}
             elif name in {"add_screen", "set_screen_title"}:
                 if not allow_write:
                     raise PermissionError("Penulisan dinonaktifkan. Jalankan server dengan --allow-write.")
@@ -172,6 +288,7 @@ def create_server(project_path: str | Path, allow_write: bool = False, nsd_path:
                 else:
                     changed = bridge.set_screen_title(arguments["title"])
                 bridge.designer.main().type_keys("^s")
+                project.reload()
                 result = {"ok": True, **changed, "saved": True, "backup": saved}
             elif name == "commit_project":
                 if not allow_write:
@@ -180,6 +297,7 @@ def create_server(project_path: str | Path, allow_write: bool = False, nsd_path:
                 from ui.csv_bridge import CsvBridge
                 saved = backup_project(project.path) if arguments.get("backup", True) else None
                 CsvBridge(nsd_path).save()
+                project.reload()
                 result = {"ok": True, "saved": True, "backup": saved}
             else:
                 raise ValueError(f"unknown tool: {name}")

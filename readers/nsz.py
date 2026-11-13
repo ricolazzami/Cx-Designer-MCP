@@ -5,11 +5,36 @@ import zipfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-from model import HmiProject, Screen, screen_from_element
+from model import HmiProject, Screen, Tag, screen_from_element
 
 
 def _text(elem: ET.Element | None, attr: str) -> str | None:
     return elem.get(attr) if elem is not None else None
+
+
+def _parse_symbols(root: ET.Element) -> tuple[dict[str, str], list[Tag]]:
+    symbol_map: dict[str, str] = {}
+    tags: list[Tag] = []
+    sym_table = root.find("symboltable")
+    if sym_table is None:
+        return symbol_map, tags
+    for sym in sym_table.findall("symbol"):
+        key_str = sym.get("key")
+        address = sym.get("address") or ""
+        name = sym.get("name") or (f"Sym{key_str}" if key_str else "")
+        if key_str and address:
+            symbol_map[key_str] = address
+        tags.append(
+            Tag(
+                key=_int(key_str),
+                name=name,
+                address=address,
+                datatype=sym.get("datatype"),
+                host=_int(sym.get("host")),
+                comment=sym.get("comment"),
+            )
+        )
+    return symbol_map, tags
 
 
 def read_nsz(path: str | Path) -> HmiProject:
@@ -23,6 +48,8 @@ def read_nsz(path: str | Path) -> HmiProject:
             project.language = _text(prop, "language")
             project.model = _text(prop, "modelname")
             project.system_version = _text(prop, "systemversion")
+            project_symbols, project_tags = _parse_symbols(root)
+            project.tags.extend(project_tags)
             meta: dict[int, ET.Element] = {}
             table = root.find("screentable")
             if table is not None:
@@ -45,7 +72,9 @@ def read_nsz(path: str | Path) -> HmiProject:
                 screen_elem = elementclip.find("screen")
                 if screen_elem is None:
                     continue
-                screen = screen_from_element(screen_elem, source=name)
+                clip_symbols, _ = _parse_symbols(elementclip)
+                merged_symbols = {**project_symbols, **clip_symbols}
+                screen = screen_from_element(screen_elem, source=name, symbols=merged_symbols)
                 if number is not None:
                     screen.number = number
                 reference = meta.get(screen.number) if screen.number is not None else None

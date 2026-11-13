@@ -28,3 +28,10 @@ def test_pad_rejects_oversize():
         assert "larger" in str(error)
     else:
         raise AssertionError("expected failure")
+
+
+def test_pad_auto_scales_above_default():
+    big_xml = b'<?xml version="1.0" encoding="UTF-8"?>\n<elementclip>' + (b"x" * 13000) + b"</elementclip>"
+    padded = CompBridge.pad(big_xml, None)
+    assert len(padded) == 16384
+    assert padded.startswith(big_xml)

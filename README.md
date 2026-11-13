@@ -26,10 +26,18 @@ Merged with `multi-plc-agent`: the router starts both Omron backends and exposes
 `omron_*` (PLC) plus `omron_hmi_*` (HMI) from one MCP endpoint.
 
 Screen creation and screen-title editing are implemented via UI automation
-(`omron_hmi_add_screen`, `omron_hmi_set_screen_title`). Object/part editing uses
-the `nsdclip::comp` XML clipboard bridge: `omron_hmi_copy_comp_xml` returns the
-active screen's `<elementclip>` XML, `omron_hmi_paste_comp_xml` pastes modified
-XML into the active screen and saves.
+(`omron_hmi_add_screen`, `omron_hmi_set_screen_title`). Object/part authoring
+and editing use `comp_editor.py` and the `nsdclip::comp` XML clipboard bridge:
+`omron_hmi_copy_comp_xml` returns the active screen's `<elementclip>` XML (or
+`omron_hmi_comp_new_clip` creates a blank one), `omron_hmi_comp_add_part`,
+`omron_hmi_comp_clone_part`, `omron_hmi_comp_set_part_text`,
+`omron_hmi_comp_set_part_address`, `omron_hmi_comp_move_part`,
+`omron_hmi_comp_resize_part`, and `omron_hmi_comp_delete_part` edit the XML
+offline, and `omron_hmi_paste_comp_xml` pastes modified XML into the active
+screen and saves. Exported CSV tables (`Caption.csv`, `Alarm.csv`) can also be
+inspected and edited directly via `omron_hmi_csv_list_captions`,
+`omron_hmi_csv_set_caption`, `omron_hmi_csv_list_alarms`, and
+`omron_hmi_csv_upsert_alarm`.
 
 Read-only probes:
 

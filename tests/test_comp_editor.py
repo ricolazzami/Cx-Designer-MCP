@@ -76,3 +76,37 @@ def test_delete_part():
     parts = comp_editor.list_parts(deleted)
     assert len(parts) == 1
     assert parts[0]["id"] == "PL0001"
+
+
+def test_new_clip_and_add_parts():
+    xml = comp_editor.new_clip(system_version="840")
+    xml = comp_editor.add_part(xml, "label", x=10, y=10, width=120, height=30, text="Header")
+    xml = comp_editor.add_part(xml, "bitbutton", x=10, y=50, width=80, height=40, text="RUN", address="CIO/00000.00")
+    xml = comp_editor.add_part(xml, "bitlamp", x=100, y=50, width=40, height=40, address="CIO/00001.00")
+    xml = comp_editor.add_part(xml, "numeralio", x=10, y=100, width=90, height=30, address="D00100")
+    xml = comp_editor.add_part(xml, "commandbutton", x=10, y=150, width=100, height=40, text="Go Menu", screen_number=0)
+
+    parts = comp_editor.list_parts(xml)
+    assert len(parts) == 5
+    by_id = {p["id"]: p for p in parts}
+    assert by_id["LBL0001"]["captions"] == ["Header"]
+    assert by_id["PB0001"]["address"] == "CIO/00000.00"
+    assert by_id["PL0001"]["address"] == "CIO/00001.00"
+    assert by_id["NUM0001"]["address"] == "D00100"
+    assert by_id["PBC0001"]["captions"] == ["Go Menu"]
+
+
+def test_clone_part_isolates_symbol():
+    cloned = comp_editor.clone_part(
+        SAMPLE_XML,
+        source_id="PL0001",
+        x=200,
+        y=20,
+        address="CIO/00001.04",
+    )
+    parts = comp_editor.list_parts(cloned)
+    by_id = {p["id"]: p for p in parts}
+    assert "PL0002" in by_id
+    assert by_id["PL0001"]["address"] == "CIO/00001.03"
+    assert by_id["PL0002"]["address"] == "CIO/00001.04"
+    assert by_id["PL0002"]["pos"] == {"x": 200, "y": 20}

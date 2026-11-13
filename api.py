@@ -36,6 +36,10 @@ class SafeHmiProject:
             return read_xnp(self.path)
         raise HmiError(f"unsupported project type: {suffix}")
 
+    def reload(self) -> dict[str, Any]:
+        self.project = self._load()
+        return self.summary()
+
     # -- reads -----------------------------------------------------------
     def summary(self) -> dict[str, Any]:
         return self.project.summary()
