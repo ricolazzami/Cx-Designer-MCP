@@ -281,8 +281,12 @@ class SafeHmiProject:
         try:
             from ui.csv_bridge import CsvBridge
 
-            CsvBridge(nsd_path, timeout=2.0).save()
-            gui_saved = True
+            bridge = CsvBridge(nsd_path, timeout=2.0)
+            title = (bridge.designer.main().window_text() or "").lower()
+            # Only Ctrl+S when the GUI has *this* project open; never save an unrelated one.
+            if Path(self.path).stem.lower() in title:
+                bridge.save()
+                gui_saved = True
         except Exception:
             gui_saved = False
         self.project = self._load()
