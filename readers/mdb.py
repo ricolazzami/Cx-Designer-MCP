@@ -11,6 +11,30 @@ from model import Tag
 from safety import write_atomic
 
 DRIVER = "Microsoft Access Driver (*.mdb, *.accdb)"
+_ANCHOR_CONN: Any = None
+
+
+def _ensure_jet_anchor(sample_mdb: Path) -> None:
+    """Keep one read-only Jet connection open for the process lifetime so each
+    subsequent connection.close() does not trigger the 21-second ACE/Jet engine
+    teardown stall."""
+    global _ANCHOR_CONN
+    if _ANCHOR_CONN is not None:
+        return
+    try:
+        import pyodbc
+
+        anchor_dir = Path(tempfile.gettempdir()) / "cxhmi-jet-anchor"
+        anchor_dir.mkdir(parents=True, exist_ok=True)
+        anchor_copy = anchor_dir / "anchor.mdb"
+        if not anchor_copy.exists():
+            shutil.copy2(sample_mdb, anchor_copy)
+            anchor_copy.chmod(0o666)
+        _ANCHOR_CONN = pyodbc.connect(
+            f"DRIVER={{{DRIVER}}};DBQ={anchor_copy};ReadOnly=1;", timeout=10
+        )
+    except Exception:
+        _ANCHOR_CONN = None
 
 
 def _resolve(path: str | Path) -> Path:
@@ -117,9 +141,11 @@ def read_symbol_table(path: str | Path) -> list[Tag]:
 
     import pyodbc
 
+    _ensure_jet_anchor(source)
     with tempfile.TemporaryDirectory(prefix="cxhmi-mdb-") as tmp:
         copy = Path(tmp) / source.name
         shutil.copy2(source, copy)
+        copy.chmod(0o666)
         connection = pyodbc.connect(f"DRIVER={{{DRIVER}}};DBQ={copy};ReadOnly=1;", timeout=10)
         try:
             return _read_from_cursor(connection.cursor())
@@ -134,9 +160,11 @@ def list_tables(path: str | Path) -> list[str]:
 
     import pyodbc
 
+    _ensure_jet_anchor(source)
     with tempfile.TemporaryDirectory(prefix="cxhmi-mdb-") as tmp:
         copy = Path(tmp) / source.name
         shutil.copy2(source, copy)
+        copy.chmod(0o666)
         connection = pyodbc.connect(f"DRIVER={{{DRIVER}}};DBQ={copy};ReadOnly=1;", timeout=10)
         try:
             return sorted(_table_names(connection.cursor()))
@@ -337,9 +365,11 @@ def upsert_symbol(
 
     import pyodbc
 
+    _ensure_jet_anchor(source)
     with tempfile.TemporaryDirectory(prefix="cxhmi-mdb-") as tmp:
         copy = Path(tmp) / source.name
         shutil.copy2(source, copy)
+        copy.chmod(0o666)
         connection = pyodbc.connect(f"DRIVER={{{DRIVER}}};DBQ={copy};", autocommit=True, timeout=10)
         try:
             cursor = connection.cursor()
@@ -404,9 +434,11 @@ def batch_upsert_symbols(
 
     import pyodbc
 
+    _ensure_jet_anchor(source)
     with tempfile.TemporaryDirectory(prefix="cxhmi-mdb-") as tmp:
         copy = Path(tmp) / source.name
         shutil.copy2(source, copy)
+        copy.chmod(0o666)
         connection = pyodbc.connect(f"DRIVER={{{DRIVER}}};DBQ={copy};", autocommit=True, timeout=10)
         try:
             cursor = connection.cursor()
@@ -463,9 +495,11 @@ def delete_symbol(
 
     import pyodbc
 
+    _ensure_jet_anchor(source)
     with tempfile.TemporaryDirectory(prefix="cxhmi-mdb-") as tmp:
         copy = Path(tmp) / source.name
         shutil.copy2(source, copy)
+        copy.chmod(0o666)
         connection = pyodbc.connect(f"DRIVER={{{DRIVER}}};DBQ={copy};", autocommit=True, timeout=10)
         try:
             cursor = connection.cursor()
@@ -523,9 +557,11 @@ def clone_form_records(
 
     import pyodbc
 
+    _ensure_jet_anchor(source)
     with tempfile.TemporaryDirectory(prefix="cxhmi-mdb-") as tmp:
         copy = Path(tmp) / source.name
         shutil.copy2(source, copy)
+        copy.chmod(0o666)
         connection = pyodbc.connect(f"DRIVER={{{DRIVER}}};DBQ={copy};", autocommit=True, timeout=10)
         try:
             cursor = connection.cursor()
@@ -598,9 +634,11 @@ def delete_form_records(
 
     import pyodbc
 
+    _ensure_jet_anchor(source)
     with tempfile.TemporaryDirectory(prefix="cxhmi-mdb-") as tmp:
         copy = Path(tmp) / source.name
         shutil.copy2(source, copy)
+        copy.chmod(0o666)
         connection = pyodbc.connect(f"DRIVER={{{DRIVER}}};DBQ={copy};", autocommit=True, timeout=10)
         try:
             cursor = connection.cursor()

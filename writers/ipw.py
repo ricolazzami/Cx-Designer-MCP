@@ -1,7 +1,8 @@
 """Offline writer/editor for CX-Designer .IPW screen headers and files.
 
-The 0x20A-byte header of an .IPW screen file is never compressed and has no
-checksum:
+The 0x20A-byte header of an .IPW screen file is never compressed. The LAST
+byte of the file is an 8-bit additive checksum (sum of all preceding bytes
+mod 256); any edit must recompute it (see fix_ipw_checksum).
 - Offset 0x0A (uint16): width
 - Offset 0x0C (uint16): height
 - Offset 0x14 (uint16): background color index (bg_color)
@@ -33,6 +34,64 @@ def resolve_project_folder(path: str | Path) -> Path:
             return folder
         return path.parent
     return path.parent
+
+
+def resolve_ipp_file(path: str | Path) -> Path | None:
+    path = Path(path).resolve()
+    if path.is_file() and path.suffix.lower() == ".ipp":
+        return path
+    folder = resolve_project_folder(path)
+    sibling = folder.with_suffix(".IPP")
+    if sibling.is_file():
+        return sibling
+    sibling_lower = folder.with_suffix(".ipp")
+    if sibling_lower.is_file():
+        return sibling_lower
+    for cand in (*folder.parent.glob(f"{folder.name}.[iI][pP][pP]"), *folder.glob("*.[iI][pP][pP]")):
+        if cand.is_file():
+            return cand
+    return None
+
+
+def ipw_apply_sheet_mask(data: bytes) -> int:
+    """Extract the 10-bit Apply Sheet bitmask from an .IPW header."""
+    if len(data) < HEADER_SIZE:
+        return 0
+    if struct.unpack_from("<H", data, 0x1A)[0] != 0:
+        return struct.unpack_from("<I", data, 0x1C)[0] & 0x3FF
+    return struct.unpack_from("<H", data, 0x1AC)[0] & 0x3FF
+
+
+def _ipp_apply_sheet_offset(number: int) -> int:
+    if number < 0 or number >= 4000:
+        raise ValueError(f"screen number out of Apply Sheet table range (0..3999): {number}")
+    if number < 256:
+        return 0x133E + 2 * number
+    return 0x1844 + 2 * (number - 256)
+
+
+def sync_ipp_apply_sheet(
+    project_path: str | Path,
+    number: int,
+    mask: int,
+    *,
+    keep_backup: bool = False,
+) -> Path | None:
+    """Update the Apply Sheet bitmask for screen `number` in the project .IPP file and recompute its sum8 trailer."""
+    if number < 0 or number >= 4000:
+        return None
+    ipp_file = resolve_ipp_file(project_path)
+    if ipp_file is None or not ipp_file.exists():
+        return None
+    raw = ipp_file.read_bytes()
+    off = _ipp_apply_sheet_offset(number)
+    if len(raw) < off + 3 or raw[:4] != b"\x43\x09\x27\x08":
+        return None
+    buf = bytearray(raw)
+    struct.pack_into("<H", buf, off, int(mask) & 0x3FF)
+    buf[-1] = sum(buf[:-1]) & 0xFF
+    write_atomic(ipp_file, bytes(buf), keep_backup=keep_backup)
+    return ipp_file
 
 
 def screen_filename(number: int) -> str:
@@ -95,7 +154,21 @@ def patch_ipw_header_bytes(
         # Ensure null-termination in the last WCHAR slot
         padded = padded[:-2] + b"\x00\x00"
         buf[TITLE_OFFSET : TITLE_OFFSET + TITLE_FIELD_BYTES] = padded
-    return bytes(buf)
+    return fix_ipw_checksum(bytes(buf))
+
+
+def ipw_checksum(data: bytes) -> int:
+    """Trailing byte of every .IPW = sum of all preceding bytes mod 256.
+
+    CX-Designer reports "A mismatch is found in Apply Sheet" when it is wrong.
+    """
+    return sum(data[:-1]) & 0xFF
+
+
+def fix_ipw_checksum(data: bytes) -> bytes:
+    if len(data) < 2:
+        raise ValueError("IPW data too short for checksum")
+    return data[:-1] + bytes([ipw_checksum(data)])
 
 
 def update_ipw_screen(
@@ -165,6 +238,10 @@ def clone_ipw_screen(
     )
     write_res = write_atomic(dst_file, cloned_bytes, keep_backup=keep_backup and dst_file.exists())
     try:
+        sync_ipp_apply_sheet(project_path, target_number, ipw_apply_sheet_mask(cloned_bytes), keep_backup=False)
+    except Exception:
+        pass
+    try:
         clone_form_records(folder, source_number, target_number, keep_backup=False)
     except Exception:
         pass
@@ -199,6 +276,10 @@ def delete_ipw_screen(
     saved_bak = backup(ipw_file) if keep_backup else None
     os.remove(ipw_file)
     folder = resolve_project_folder(project_path)
+    try:
+        sync_ipp_apply_sheet(project_path, number, 0, keep_backup=False)
+    except Exception:
+        pass
     try:
         delete_form_records(folder, number, keep_backup=False)
     except Exception:

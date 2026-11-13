@@ -244,3 +244,18 @@ Geometry is not covered by CSV.
   `PNLPG009.IPW` (9543 bytes) with `MCU Alarm` at `0x0020e2`.
 - `nsdclip::sheet_header` is XML, but `nsdclip::sheet` remains an OLE storage;
   the comp format is enough for object authoring, so the OLE path is optional.
+
+## `.IPW` / `.IPP` Checksum and Apply Sheet Table (Reverse Engineered from `nsd.exe`)
+
+- **8-bit additive checksum trailer (`nsd.exe` @ `0x429a80`)**:
+  - Every `.IPW` screen file (version `> 0x0200`) and every `.IPP` project file (version `> 0x0300`) ends with a 1-byte checksum equal to `sum(data[:-1]) & 0xFF`.
+  - When loading a screen (`0x42a2e0`) or project (`0x429050`), if the trailing byte does not match, `nsd.exe` aborts reading that file with error `0xFFFFFFCE`.
+- **Apply Sheet bitmask synchronization (`nsd.exe` @ `0x418f80`, `0x418ff0`, `0x436470`)**:
+  - Each screen (`0..3999`) has a 10-bit Apply Sheet bitmask (`& 0x3FF`) stored in its `.IPW` header:
+    - If `uint16` at `0x1A == 0`: `uint16` at `0x1AC`.
+    - If `uint16` at `0x1A != 0`: `uint32` at `0x1C`.
+  - For projects with system version `< 0x0660`, `.IPP` stores a shadow `uint16` Apply Sheet table for all 4000 screens:
+    - Screens `0..255`: `.IPP` file offset `0x133E + 2 * number` (256 entries).
+    - Screens `256..3999`: `.IPP` file offset `0x1844 + 2 * (number - 256)` (3744 entries).
+  - On project load, `0x418ff0` compares the low 10 bits (`0x3FF`) of each of the 4000 entries between `.IPP` and the loaded `.IPW` headers. Any discrepancy sets bit 0 of `project + 0xD0`, which displays: *"A mismatch is found in Apply Sheet. Do you want to restore the project and save it now?"*.
+

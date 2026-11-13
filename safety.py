@@ -28,6 +28,11 @@ def backup(path: str | Path) -> Path | None:
 
 def atomic_replace(tmp: str | Path, target: str | Path) -> Path:
     tmp, target = Path(tmp), Path(target)
+    if target.exists():
+        try:
+            target.chmod(0o666)
+        except OSError:
+            pass
     os.replace(tmp, target)
     return target
 
