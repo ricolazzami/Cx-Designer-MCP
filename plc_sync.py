@@ -427,7 +427,12 @@ def audit_plc_hmi(
     hmi_tags = read_symbol_table(hmi_project_path)
     hmi_by_addr: dict[str, list[Any]] = {}
     for t in hmi_tags:
-        hmi_by_addr.setdefault(t.address.upper(), []).append(t)
+        norm_key = t.address.upper()
+        try:
+            norm_key = convert_address(t.address, datatype=t.datatype)["hmi_address"].upper()
+        except ValueError:
+            pass
+        hmi_by_addr.setdefault(norm_key, []).append(t)
 
     matched: list[dict[str, Any]] = []
     mismatches: list[dict[str, Any]] = []
@@ -483,7 +488,12 @@ def audit_plc_hmi(
         area_prefix = t.address.split("/", 1)[0].upper() if "/" in t.address else ""
         if (t.host is not None and t.host < 0) or area_prefix in PT_MEMORY_AREAS:
             continue
-        if t.address.upper() not in seen_hmi_addrs:
+        norm_t_addr = t.address.upper()
+        try:
+            norm_t_addr = convert_address(t.address, datatype=t.datatype)["hmi_address"].upper()
+        except ValueError:
+            pass
+        if norm_t_addr not in seen_hmi_addrs:
             missing_in_plc.append(t.as_dict())
 
     return {

@@ -209,6 +209,12 @@ def _upsert_one_in_cursor(
             existing = cursor.execute(
                 "SELECT [key] FROM [Symbol] WHERE [name] = ?", (name,)
             ).fetchone()
+        if existing is None:
+            addr_row = cursor.execute(
+                "SELECT [key], [name] FROM [Symbol] WHERE [address] = ?", (address,)
+            ).fetchone()
+            if addr_row is not None and str(addr_row[1] or "").lower().startswith("autogen"):
+                existing = (addr_row[0],)
 
         if existing is not None:
             target_key = int(existing[0])
@@ -242,6 +248,13 @@ def _upsert_one_in_cursor(
             existing = cursor.execute(
                 "SELECT [key] FROM [Symbol3] WHERE [name] = ?", (name,)
             ).fetchone()
+        if existing is None and "Address" in tables:
+            addr_row = cursor.execute(
+                "SELECT s.[key], s.[name] FROM [Symbol3] AS s INNER JOIN [Address] AS a ON s.[key] = a.[key] WHERE a.[url] = ?",
+                (address,),
+            ).fetchone()
+            if addr_row is not None and str(addr_row[1] or "").lower().startswith("autogen"):
+                existing = (addr_row[0],)
 
         if existing is not None:
             target_key = int(existing[0])

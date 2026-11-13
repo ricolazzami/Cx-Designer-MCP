@@ -268,10 +268,25 @@ class SafeHmiProject:
     def describe_xnp(self) -> dict[str, Any]:
         return describe_xnp(self.path)
 
-    def commit(self) -> dict[str, Any]:
+    def commit(self, backup: bool = True, nsd_path: str | Path | None = None) -> dict[str, Any]:
         if not self.allow_write:
             raise HmiError("writing disabled; start the server with --allow-write")
-        raise HmiError("write path not implemented yet (P2); see docs/decisions/ADR-001-authoring-format.md")
+        val = self.validate()
+        if not val["ok"]:
+            raise HmiError(f"validation failed: {val['errors']}")
+        from safety import backup_project
+
+        saved = backup_project(self.path) if backup else None
+        gui_saved = False
+        try:
+            from ui.csv_bridge import CsvBridge
+
+            CsvBridge(nsd_path, timeout=2.0).save()
+            gui_saved = True
+        except Exception:
+            gui_saved = False
+        self.project = self._load()
+        return {"ok": True, "saved": True, "gui_saved": gui_saved, "validation": val, "backup": saved}
 
     # -- helpers ---------------------------------------------------------
     def _screen(self, number: int):

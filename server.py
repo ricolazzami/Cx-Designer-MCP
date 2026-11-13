@@ -392,12 +392,7 @@ def create_server(project_path: str | Path, allow_write: bool = False, nsd_path:
             elif name == "commit_project":
                 if not allow_write:
                     raise PermissionError("Penulisan dinonaktifkan. Jalankan server dengan --allow-write.")
-                from safety import backup_project
-                from ui.csv_bridge import CsvBridge
-                saved = backup_project(project.path) if arguments.get("backup", True) else None
-                CsvBridge(nsd_path).save()
-                project.reload()
-                result = {"ok": True, "saved": True, "backup": saved}
+                result = project.commit(backup=bool(arguments.get("backup", True)), nsd_path=nsd_path)
             else:
                 raise ValueError(f"unknown tool: {name}")
             return types.CallToolResult(content=[types.TextContent(text=json.dumps(result, ensure_ascii=False, default=str))])

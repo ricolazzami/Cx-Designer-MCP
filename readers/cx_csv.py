@@ -62,8 +62,15 @@ def write_cxd_csv(path: str | Path, header: list[str], rows: list[dict[str, Any]
     path.parent.mkdir(parents=True, exist_ok=True)
     buffer = io.StringIO()
     if version:
-        buffer.write(version + "\r\n")
-    writer = csv.DictWriter(buffer, fieldnames=header, extrasaction="ignore", quoting=csv.QUOTE_MINIMAL)
+        clean_ver = version.strip().strip('"')
+        buffer.write(f'"{clean_ver}"\r\n')
+    writer = csv.DictWriter(
+        buffer,
+        fieldnames=header,
+        extrasaction="ignore",
+        quoting=csv.QUOTE_ALL,
+        lineterminator="\r\n",
+    )
     writer.writeheader()
     for row in rows:
         writer.writerow({key: row.get(key, "") for key in header})

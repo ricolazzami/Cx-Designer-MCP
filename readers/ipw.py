@@ -74,7 +74,13 @@ def decompress_rle(body: bytes) -> bytes:
 def read_ipw_header(path: str | Path) -> dict:
     data = Path(path).read_bytes()
     names = [match.group().decode("utf-16le") for match in _UTF16.finditer(data[:0x200])]
-    title = _utf16z(data, 0x5E) or (names[0] if names else None)
+    raw_title = _utf16z(data, 0x5E, 64)
+    if raw_title is not None:
+        title = raw_title
+    elif len(data) >= 0x60 and data[0x5E:0x60] == b"\x00\x00":
+        title = ""
+    else:
+        title = names[0] if names else None
     return {
         "magic_ok": data[:4] == MAGIC,
         "version": data[4:6].hex(" "),

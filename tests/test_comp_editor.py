@@ -110,3 +110,27 @@ def test_clone_part_isolates_symbol():
     assert by_id["PL0001"]["address"] == "CIO/00001.03"
     assert by_id["PL0002"]["address"] == "CIO/00001.04"
     assert by_id["PL0002"]["pos"] == {"x": 200, "y": 20}
+
+
+BITBUTTON_XML = """<?xml version="1.0" encoding="UTF-8"?>
+<elementclip systemversion="200">
+\t<symboltable />
+\t<bitbutton id="BB0001" zorder="1">
+\t\t<captions state="0"><caption caption="OFF" index="0" /></captions>
+\t\t<captions state="1"><caption caption="ON" index="0" /></captions>
+\t\t<size height="30" width="60" />
+\t\t<pos x="0" y="0" />
+\t</bitbutton>
+</elementclip>"""
+
+
+def test_set_part_text_multistate_bitbutton():
+    out = comp_editor.set_part_text(BITBUTTON_XML, "BB0001", "START")
+    assert out.count('caption="START"') == 2
+    assert 'caption="ON"' not in out
+
+
+def test_set_part_address_pt_memory_host():
+    out = comp_editor.set_part_address(SAMPLE_XML, "LBL0001", "$B/00010")
+    assert 'host="-1"' in out
+    assert 'hostname="PTMEM"' in out

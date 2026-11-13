@@ -111,28 +111,51 @@ def list_parts(xml_content: str | bytes) -> list[dict[str, Any]]:
             if txt:
                 captions.append(txt)
 
-        ref = elem.get("ref") or elem.get("wref")
+        ref = elem.get("ref") or elem.get("wref") or elem.get("rref1")
         if not ref:
             sref = elem.find("stringrefs/stringref")
             if sref is not None:
                 ref = sref.get("ref")
+        if not ref:
+            rprop = elem.find("referencelist/refproperty")
+            if rprop is not None:
+                ref = rprop.get("ref")
         addr = symbol_map.get(ref, {}).get("address") if ref else None
+        if not addr:
+            addr_elem = elem.find("addresstable/address")
+            if addr_elem is None:
+                addr_elem = elem.find("address")
+            if addr_elem is not None:
+                addr = addr_elem.get("address")
+
+        z_str = elem.get("zorder")
+        zorder_val = int(z_str) if z_str is not None and z_str.lstrip("-").isdigit() else None
+        pos_dict = (
+            {"x": int(pos.get("x")), "y": int(pos.get("y"))}
+            if pos is not None and pos.get("x") is not None and pos.get("y") is not None
+            else None
+        )
+        size_dict = (
+            {"width": int(size.get("width")), "height": int(size.get("height"))}
+            if size is not None and size.get("width") is not None and size.get("height") is not None
+            else None
+        )
 
         parts.append({
             "id": pid,
             "tag": tag,
-            "zorder": int(elem.get("zorder")) if elem.get("zorder") else None,
+            "zorder": zorder_val,
             "ref": ref,
             "address": addr,
             "captions": captions,
-            "pos": {"x": int(pos.get("x")), "y": int(pos.get("y"))} if pos is not None and pos.get("x") and pos.get("y") else None,
-            "size": {"width": int(size.get("width")), "height": int(size.get("height"))} if size is not None and size.get("width") and size.get("height") else None,
+            "pos": pos_dict,
+            "size": size_dict,
         })
     return parts
 
 
 def set_part_text(xml_content: str | bytes, part_id: str, new_text: str, caption_index: int = 0) -> str:
-    """Set caption text for part with matching id."""
+    """Set caption text for part with matching id across all states for the given caption_index."""
     if isinstance(xml_content, str):
         xml_content = xml_content.encode("utf-8")
     root = ET.fromstring(xml_content)
@@ -145,16 +168,15 @@ def set_part_text(xml_content: str | bytes, part_id: str, new_text: str, caption
         captions_parent = part.find("captions")
         if captions_parent is None:
             captions_parent = ET.SubElement(part, "captions", {"state": "0"})
-        cap_elem = ET.SubElement(captions_parent, "caption", {"caption": new_text, "index": str(caption_index)})
+        ET.SubElement(captions_parent, "caption", {"caption": new_text, "index": str(caption_index)})
     else:
-        target = None
+        matched_any = False
         for c in caps:
-            if c.get("index") == str(caption_index) or (c.get("caption") and target is None):
-                target = c
-                break
-        if target is None:
-            target = caps[0]
-        target.set("caption", new_text)
+            if c.get("index") == str(caption_index):
+                c.set("caption", new_text)
+                matched_any = True
+        if not matched_any:
+            caps[0].set("caption", new_text)
 
     return ET.tostring(root, encoding="utf-8", xml_declaration=True).decode("utf-8")
 
@@ -226,22 +248,34 @@ def set_part_address(
         sym_table = ET.Element("symboltable")
         root.insert(0, sym_table)
 
-    ref_attr = "wref" if (part.tag == "bitbutton" and "ref" not in part.attrib) else "ref"
+    ref_attr = "wref" if (part.tag == "bitbutton" and "ref" not in part.attrib) else ("rref1" if "rref1" in part.attrib and "ref" not in part.attrib else "ref")
     sref = part.find("stringrefs/stringref") if part.tag == "stringio" else None
+    rprop = part.find("referencelist/refproperty")
 
     if force_new_key:
         ref = None
     elif sref is not None:
         ref = sref.get("ref")
+    elif rprop is not None and rprop.get("ref"):
+        ref = rprop.get("ref")
     else:
-        ref = part.get("ref") or part.get("wref")
+        ref = part.get("ref") or part.get("wref") or part.get("rref1")
 
     if not ref:
         ref = _next_symbol_key(sym_table)
         if sref is not None:
             sref.set("ref", ref)
+        elif rprop is not None:
+            rprop.set("ref", ref)
         else:
             part.set(ref_attr, ref)
+
+    norm_addr = new_address.strip()
+
+    is_pt_mem = norm_addr.upper().startswith(("$B/", "$W/", "$SB/", "$SW/", "$HW/"))
+    host_str = "-1" if is_pt_mem else "1"
+    host_name = "PTMEM" if is_pt_mem else (hostname or "HOST1")
+    host_type = "-1" if is_pt_mem else "3"
 
     found_sym = None
     for sym in sym_table.findall("symbol"):
@@ -250,19 +284,20 @@ def set_part_address(
             break
 
     if found_sym is not None:
-        found_sym.set("address", new_address)
-        if hostname:
-            found_sym.set("hostname", hostname)
+        found_sym.set("address", norm_addr)
+        found_sym.set("host", host_str)
+        found_sym.set("hostname", host_name)
+        found_sym.set("hosttype", host_type)
         if datatype:
             found_sym.set("datatype", datatype)
     else:
         ET.SubElement(sym_table, "symbol", {
             "key": ref,
-            "host": "1",
-            "hostname": hostname,
-            "hosttype": "3",
+            "host": host_str,
+            "hostname": host_name,
+            "hosttype": host_type,
             "name": f"AutoGen{ref}",
-            "address": new_address,
+            "address": norm_addr,
             "datatype": datatype,
         })
 

@@ -75,6 +75,8 @@ def read_ipp(path: str | Path) -> HmiProject:
                 pass
         project.screens.append(screen)
 
+    project.screens.sort(key=lambda s: (s.number if s.number is not None else 1 << 30))
+
     ini = folder / "System.ini"
     if ini.exists() and not project.language:
         lang_num = _ini_value(ini, "Language", "LangNum")
