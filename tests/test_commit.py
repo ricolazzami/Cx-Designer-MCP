@@ -72,3 +72,14 @@ def test_commit_saves_matching_gui_project(tmp_path, monkeypatch):
     res = proj.commit(backup=False)
     assert res["gui_saved"] is True
     assert calls == ["save"]
+
+
+def test_commit_skips_gui_save_after_offline_edit(tmp_path, monkeypatch):
+    calls = _fake_bridge(monkeypatch, title="CX-Designer - Tutorial_A")
+    proj = api.SafeHmiProject(_copy(tmp_path), allow_write=True)
+    proj.upsert_tag(name="OFFLINE_T", address="CIO/00005.00", datatype="BOOL", backup=False)
+    res = proj.commit(backup=False)
+    assert res["gui_saved"] is False
+    assert calls == []
+    assert "warning" in res
+    assert any(t.name == "OFFLINE_T" for t in proj.project.tags)

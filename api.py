@@ -18,6 +18,7 @@ class SafeHmiProject:
     def __init__(self, target_path: str | Path, allow_write: bool = False):
         self.path = Path(target_path).resolve()
         self.allow_write = allow_write
+        self.offline_dirty = False
         self.project: HmiProject = self._load()
 
     def _load(self) -> HmiProject:
@@ -37,6 +38,11 @@ class SafeHmiProject:
         if suffix in {".xnp", ".xnb"}:
             return read_xnp(self.path)
         raise HmiError(f"unsupported project type: {suffix}")
+
+    def _after_offline_write(self) -> None:
+        # Files changed on disk behind the GUI's back: a later Ctrl+S would overwrite them.
+        self.offline_dirty = True
+        self.project = self._load()
 
     def reload(self) -> dict[str, Any]:
         self.project = self._load()
@@ -106,7 +112,7 @@ class SafeHmiProject:
             key=key,
             keep_backup=backup,
         )
-        self.project = self._load()
+        self._after_offline_write()
         return {"ok": True, **res}
 
     def delete_tag(self, name_or_key: str | int, backup: bool = True) -> dict[str, Any]:
@@ -116,7 +122,7 @@ class SafeHmiProject:
             res = delete_symbol(self.path, name_or_key, keep_backup=backup)
         except KeyError as exc:
             raise HmiError(str(exc)) from exc
-        self.project = self._load()
+        self._after_offline_write()
         return {"ok": True, **res}
 
     # -- writes (Screens: .IPW + SymbolTable.mdb) ------------------------
@@ -144,7 +150,7 @@ class SafeHmiProject:
             )
         except (FileNotFoundError, ValueError) as exc:
             raise HmiError(str(exc)) from exc
-        self.project = self._load()
+        self._after_offline_write()
         return {"ok": True, **res}
 
     def clone_screen(
@@ -175,7 +181,7 @@ class SafeHmiProject:
             )
         except (FileNotFoundError, FileExistsError, ValueError) as exc:
             raise HmiError(str(exc)) from exc
-        self.project = self._load()
+        self._after_offline_write()
         return {"ok": True, **res}
 
     def delete_screen(self, number: int, *, backup: bool = True) -> dict[str, Any]:
@@ -185,7 +191,7 @@ class SafeHmiProject:
             res = delete_ipw_screen(self.path, number, keep_backup=backup)
         except FileNotFoundError as exc:
             raise HmiError(str(exc)) from exc
-        self.project = self._load()
+        self._after_offline_write()
         return {"ok": True, **res}
 
     # -- cross-backend PLC <-> HMI sync ----------------------------------
@@ -238,7 +244,7 @@ class SafeHmiProject:
         except (FileNotFoundError, ValueError) as exc:
             raise HmiError(str(exc)) from exc
         if not dry_run:
-            self.project = self._load()
+            self._after_offline_write()
         return {"ok": True, **res}
 
     # -- safety ----------------------------------------------------------
@@ -278,7 +284,11 @@ class SafeHmiProject:
 
         saved = backup_project(self.path) if backup else None
         gui_saved = False
+        skipped = None
         try:
+            if self.offline_dirty:
+                skipped = "offline edits on disk; GUI Ctrl+S skipped to avoid overwriting them (reopen project in CX-Designer)"
+                raise RuntimeError(skipped)
             from ui.csv_bridge import CsvBridge
 
             bridge = CsvBridge(nsd_path, timeout=2.0)
@@ -290,7 +300,10 @@ class SafeHmiProject:
         except Exception:
             gui_saved = False
         self.project = self._load()
-        return {"ok": True, "saved": True, "gui_saved": gui_saved, "validation": val, "backup": saved}
+        out = {"ok": True, "saved": True, "gui_saved": gui_saved, "validation": val, "backup": saved}
+        if skipped:
+            out["warning"] = skipped
+        return out
 
     # -- helpers ---------------------------------------------------------
     def _screen(self, number: int):

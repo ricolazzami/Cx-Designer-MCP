@@ -28,24 +28,21 @@ def _decode(data: bytes) -> tuple[str, str]:
 def read_cxd_csv(path: str | Path) -> dict[str, Any]:
     path = Path(path)
     text, encoding = _decode(path.read_bytes())
-    lines = text.splitlines()
+    # Do NOT use str.splitlines(): it also splits on \x0b, \u2028 ... and
+    # normalises CRLF inside quoted multi-line captions. Only peel off the
+    # first physical line (version marker) and let csv handle the rest.
     version = None
-    header_index = 0
-    for index, line in enumerate(lines):
-        stripped = line.strip()
-        if not stripped:
-            continue
-        candidate = stripped.strip('"')
-        if index == 0 and candidate.startswith(VERSION_PREFIXES):
-            version = candidate
-            continue
-        if "," in line or "\t" in line:
-            header_index = index
-            break
+    body = text
+    first, sep, rest = text.partition("\n")
+    candidate = first.rstrip("\r").strip().strip('"')
+    if candidate.startswith(VERSION_PREFIXES) and "," not in first and "\t" not in first:
         version = candidate
-    sample = next((line for line in lines if "," in line or "\t" in line), "")
-    delimiter = "\t" if sample.count("\t") > sample.count(",") else ","
-    reader = csv.DictReader(io.StringIO("\n".join(lines[header_index:])), delimiter=delimiter)
+        body = rest
+    while body.startswith(("\r\n", "\n")):
+        body = body[2:] if body.startswith("\r\n") else body[1:]
+    header_line = body.partition("\n")[0]
+    delimiter = "\t" if header_line.count("\t") > header_line.count(",") else ","
+    reader = csv.DictReader(io.StringIO(body, newline=""), delimiter=delimiter)
     rows = [dict(row) for row in reader]
     return {
         "path": str(path),
