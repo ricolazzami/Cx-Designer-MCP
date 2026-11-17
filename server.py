@@ -24,7 +24,7 @@ READ_TOOLS = [
     "project_summary", "reload_project", "list_screens", "get_screen", "list_parts", "get_part",
     "list_tags", "search_project", "validate_project", "describe_format",
     "export_csv", "csv_list_captions", "csv_list_alarms", "csv_list_strings",
-    "get_comp_xml", "copy_comp_xml", "switch_screen", "take_screenshot",
+    "get_comp_xml", "copy_comp_xml", "switch_screen", "take_screenshot", "live_mouse_place_part",
     "comp_new_clip", "comp_list_parts", "comp_add_part", "comp_clone_part",
     "comp_set_part_text", "comp_set_part_address",
     "comp_move_part", "comp_resize_part", "comp_delete_part",
@@ -87,6 +87,7 @@ def build_tools() -> list[types.Tool]:
         types.Tool(name="paste_comp_xml", description="Paste an elementclip XML into the active screen (set replace=true to clear existing objects first) and save (requires --allow-write).", inputSchema=schema({"xml": {"type": "string", "minLength": 1}, "size": {"type": "integer", "minimum": 1024}, "replace": {"type": "boolean"}, "backup": {"type": "boolean"}}, ["xml"])),
         types.Tool(name="commit_project", description="Backup and save the open CX-Designer project (requires --allow-write).", inputSchema=schema({"backup": {"type": "boolean"}})),
         types.Tool(name="take_screenshot", description="Capture a screenshot of CX-Designer window or specific screen MDI for visual verification and ACC before committing.", inputSchema=schema({"number": {"type": "integer", "minimum": 0}, "output_path": {"type": "string"}, "capture_full_window": {"type": "boolean"}})),
+        types.Tool(name="live_mouse_place_part", description="Visibly move mouse cursor across the screen and click-drag on CX-Designer canvas to place buttons, lamps, or labels with human-like motion.", inputSchema=schema({"part_type": {"type": "string", "minLength": 1}, "x": {"type": "integer"}, "y": {"type": "integer"}, "width": {"type": "integer"}, "height": {"type": "integer"}, "caption": {"type": "string"}, "address": {"type": "string"}, "mouse_speed": {"type": "number"}}, ["part_type"])),
     ]
 
 
@@ -345,6 +346,18 @@ def create_server(project_path: str | Path, allow_write: bool = False, nsd_path:
                     number=arguments.get("number"),
                     output_path=arguments.get("output_path"),
                     capture_full_window=bool(arguments.get("capture_full_window", False)),
+                )
+            elif name == "live_mouse_place_part":
+                from live_mouse import live_mouse_place_part
+                result = live_mouse_place_part(
+                    part_type=arguments["part_type"],
+                    x=int(arguments.get("x", 150)),
+                    y=int(arguments.get("y", 150)),
+                    width=int(arguments.get("width", 90)),
+                    height=int(arguments.get("height", 50)),
+                    caption=arguments.get("caption", ""),
+                    address=arguments.get("address", ""),
+                    mouse_speed=float(arguments.get("mouse_speed", 0.5)),
                 )
             elif name == "update_screen":
                 if not allow_write:
