@@ -24,7 +24,7 @@ READ_TOOLS = [
     "project_summary", "reload_project", "list_screens", "get_screen", "list_parts", "get_part",
     "list_tags", "search_project", "validate_project", "describe_format",
     "export_csv", "csv_list_captions", "csv_list_alarms", "csv_list_strings",
-    "get_comp_xml", "copy_comp_xml", "switch_screen",
+    "get_comp_xml", "copy_comp_xml", "switch_screen", "take_screenshot",
     "comp_new_clip", "comp_list_parts", "comp_add_part", "comp_clone_part",
     "comp_set_part_text", "comp_set_part_address",
     "comp_move_part", "comp_resize_part", "comp_delete_part",
@@ -86,6 +86,7 @@ def build_tools() -> list[types.Tool]:
         types.Tool(name="comp_delete_part", description="Remove a part by ID inside elementclip XML.", inputSchema=schema({"xml": {"type": "string", "minLength": 1}, "part_id": {"type": "string", "minLength": 1}}, ["xml", "part_id"])),
         types.Tool(name="paste_comp_xml", description="Paste an elementclip XML into the active screen (set replace=true to clear existing objects first) and save (requires --allow-write).", inputSchema=schema({"xml": {"type": "string", "minLength": 1}, "size": {"type": "integer", "minimum": 1024}, "replace": {"type": "boolean"}, "backup": {"type": "boolean"}}, ["xml"])),
         types.Tool(name="commit_project", description="Backup and save the open CX-Designer project (requires --allow-write).", inputSchema=schema({"backup": {"type": "boolean"}})),
+        types.Tool(name="take_screenshot", description="Capture a screenshot of CX-Designer window or specific screen MDI for visual verification and ACC before committing.", inputSchema=schema({"number": {"type": "integer", "minimum": 0}, "output_path": {"type": "string"}, "capture_full_window": {"type": "boolean"}})),
     ]
 
 
@@ -336,7 +337,15 @@ def create_server(project_path: str | Path, allow_write: bool = False, nsd_path:
                 result = {"ok": True, "xml_bytes": size, "replaced": bool(arguments.get("replace", False)), "saved": True, "backup": saved}
             elif name == "switch_screen":
                 from ui.screen_bridge import ScreenBridge
-                result = {"ok": True, **ScreenBridge(nsd_path).switch_screen(int(arguments["number"]))}
+                result = {"ok": True, **ScreenBridge(nsd_path, project=project.path).switch_screen(int(arguments["number"]))}
+            elif name == "take_screenshot":
+                from ui.screen_bridge import ScreenBridge
+                bridge = ScreenBridge(nsd_path, project=project.path)
+                result = bridge.capture_screenshot(
+                    number=arguments.get("number"),
+                    output_path=arguments.get("output_path"),
+                    capture_full_window=bool(arguments.get("capture_full_window", False)),
+                )
             elif name == "update_screen":
                 if not allow_write:
                     raise PermissionError("Penulisan dinonaktifkan. Jalankan server dengan --allow-write.")

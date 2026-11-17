@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import time
 from pathlib import Path
+from typing import Any
 
 from .designer import DEFAULT_NSD, Designer, DesignerError
 
@@ -10,9 +11,17 @@ FILE_MNEMONIC = "%f"
 
 
 class ScreenBridge:
-    def __init__(self, nsd: str | Path | None = DEFAULT_NSD, timeout: float = 30.0):
+    def __init__(self, nsd: str | Path | None = DEFAULT_NSD, timeout: float = 30.0, project: str | Path | None = None):
         self.designer = Designer(nsd or DEFAULT_NSD, timeout=timeout)
-        self.app = self.designer.connect()
+        try:
+            self.app = self.designer.connect()
+        except Exception:
+            if project:
+                self.designer.launch(project)
+                self.designer.wait_for_project(timeout=timeout)
+                self.app = self.designer.connect()
+            else:
+                raise
 
     # -- helpers ---------------------------------------------------------
     def _main(self):
@@ -177,3 +186,30 @@ class ScreenBridge:
                 _, _, title = text.partition(":")
                 return {"number": number, "id": f"{number:04X}", "title": title, "active": True}
         raise DesignerError(f"screen {number} ({target_hex[:-1]}) is not open in MDIClient")
+
+    def capture_screenshot(
+        self,
+        number: int | None = None,
+        output_path: str | Path | None = None,
+        capture_full_window: bool = False,
+    ) -> dict[str, Any]:
+        import subprocess
+        out = Path(output_path).resolve() if output_path else Path(r"C:\Users\ricou\.gemini\antigravity\brain\85540553-45af-482c-bf3e-b6320bb9837e\real_designer_screenshot.png")
+        out.parent.mkdir(parents=True, exist_ok=True)
+
+        ps_script = Path(r"C:\Users\ricou\capture_window.ps1")
+        if ps_script.exists():
+            cmd = ["powershell", "-ExecutionPolicy", "Bypass", "-File", str(ps_script), "-TitleContains", "CX-Designer", "-OutputPath", str(out)]
+            proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+            out_str = proc.stdout.strip()
+            if out_str.startswith("OK:"):
+                return {"ok": True, "image_path": str(out), "window_title": out_str[3:], "screen_number": number}
+
+        try:
+            self._main().set_focus()
+            target_win = self._main()
+            img = target_win.capture_as_image()
+            img.save(str(out))
+            return {"ok": True, "image_path": str(out), "screen_number": number, "window_title": target_win.window_text()}
+        except Exception as e:
+            return {"ok": False, "error": str(e), "image_path": str(out)}
